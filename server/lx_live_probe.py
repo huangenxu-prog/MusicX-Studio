@@ -39,6 +39,7 @@ class Broker(socketserver.ThreadingUnixStreamServer):
         self.remaining=24
         self.lock=threading.Lock()
         self.statuses={}
+        self.response_shapes={}
         super().__init__(str(path),Handler)
 
     def count(self,key):
@@ -62,6 +63,14 @@ class Handler(socketserver.StreamRequestHandler):
                     raise ValueError("request options")
                 value=request_lx(opts)
                 self.server.count("http_"+str(value["statusCode"]))
+                body=value.get("body")
+                shape=type(body).__name__
+                if isinstance(body,dict):
+                    code=body.get("code",body.get("status"))
+                    if type(code) is int and -100000<=code<=100000:
+                        shape+=":code="+str(code)
+                with self.server.lock:
+                    self.server.response_shapes[shape]=self.server.response_shapes.get(shape,0)+1
                 result={"ok":True,"result":value}
             except RejectedResponse as exc:
                 # These messages are fixed local policy categories, not upstream response content.
@@ -137,6 +146,7 @@ def main():
                     broker.shutdown()
                 with broker.lock:
                     result["broker_statuses"]=dict(broker.statuses)
+                    result["response_shapes"]=dict(broker.response_shapes)
             print(json.dumps({"name":name,**result},ensure_ascii=False),flush=True)
 
 if __name__=="__main__":
