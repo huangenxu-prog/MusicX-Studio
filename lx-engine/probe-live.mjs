@@ -6,7 +6,7 @@ const [bundlePath,scriptPath,socketPath]=process.argv.slice(2);
 const start=Date.now(), timers=new Map();
 let seq=0,requests=0,phase='registration',status='error',platforms={},host=null,deadline,candidate=null,returnURL=false;
 const errors={};
-let failure=null,scheme=null;
+let failure=null,scheme=null,brokerTimeoutMs=6500;
 function metadataRequest(opts) {
   requests++;
   return new Promise((resolve,reject)=>{
@@ -18,7 +18,7 @@ function metadataRequest(opts) {
       else resolve(value);
     }
     socket.setEncoding('utf8');
-    socket.setTimeout(6500,()=>finish('broker_timeout'));
+    socket.setTimeout(brokerTimeoutMs,()=>finish('broker_timeout'));
     socket.on('error',()=>finish('broker_connection'));
     socket.on('connect',()=>{try{socket.write(JSON.stringify(opts)+'\n');}catch{finish('request_encoding');}});
     socket.on('data',chunk=>{
@@ -38,6 +38,7 @@ const context=vm.createContext({
 try {
   const input=JSON.parse(fs.readFileSync(0,'utf8'));
   returnURL=input.returnURL===true;
+  if(input.compatibilityProbe===true&&input.brokerTimeoutMs===14000)brokerTimeoutMs=14000;
   const script=fs.readFileSync(scriptPath,'utf8');
   vm.runInContext(fs.readFileSync(bundlePath,'utf8'),context,{timeout:1500});
   const api=context.LXHarness;
