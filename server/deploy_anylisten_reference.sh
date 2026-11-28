@@ -18,13 +18,22 @@ fi
 install -d -m 0755 "$BASE"
 install -d -m 0700 -o "$ACCOUNT" -g "$ACCOUNT" "$DATA"
 TARGET="$BASE/v$VERSION"
+exec 9>"$BASE/.install.lock"
+flock -n 9 || { echo "Another reference installation is running"; exit 1; }
+CACHE="$BASE/downloads"
+install -d -m 0700 "$CACHE"
 if [ ! -f "$TARGET/.verified-release" ]; then
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
-    curl -fL --retry 2 --connect-timeout 15 --max-time 180 -o "$WORK/$ZIP" "https://github.com/any-listen/any-listen-web-server/releases/download/v$VERSION/$ZIP"
-    echo "d96a16a52b091aad192c57071a047863557f7030f5cebc76a8a6ad01a24e6557  $WORK/$ZIP" | sha256sum -c -
+    ARCHIVE="$CACHE/$ZIP"
+    HASH=d96a16a52b091aad192c57071a047863557f7030f5cebc76a8a6ad01a24e6557
+    if ! echo "$HASH  $ARCHIVE" | sha256sum -c - >/dev/null 2>&1; then
+        if [ -f "$ARCHIVE" ] && [ "$(stat -c %s "$ARCHIVE")" -ge 11847607 ]; then rm -f "$ARCHIVE"; fi
+        curl -fL -C - --retry 3 --retry-delay 3 --connect-timeout 20 --max-time 1800 -o "$ARCHIVE" "https://github.com/any-listen/any-listen-web-server/releases/download/v$VERSION/$ZIP"
+    fi
+    echo "$HASH  $ARCHIVE" | sha256sum -c -
     mkdir "$WORK/unpacked"
-    python3 -m zipfile -e "$WORK/$ZIP" "$WORK/unpacked"
+    python3 -m zipfile -e "$ARCHIVE" "$WORK/unpacked"
     ENTRY="$(find "$WORK/unpacked" -maxdepth 3 -type f -name index.cjs -print -quit)"
     test -n "$ENTRY"
     test ! -e "$TARGET"
@@ -85,7 +94,7 @@ systemctl is-active musicxstudio musicxstudio-lx
 echo "Reference configuration: $DATA/config.cjs (private)"
 EXT="$BASE/lx-api-source-loader_v0.1.7.alix"
 if [ ! -f "$EXT" ]; then
-    curl -fL --retry 2 --connect-timeout 15 --max-time 90 -o "$EXT.tmp" "https://github.com/any-listen/any-listen-extension-lx-api-source-loader/releases/download/v0.1.7/lx-api-source-loader_v0.1.7.alix"
+    curl -fL --retry 2 --connect-timeout 15 --max-time 600 -o "$EXT.tmp" "https://github.com/any-listen/any-listen-extension-lx-api-source-loader/releases/download/v0.1.7/lx-api-source-loader_v0.1.7.alix"
     echo "c4bd2f58a63e8774ed329e1bec75cae45bbc3ac37dede40d73cece66dd862377  $EXT.tmp" | sha256sum -c -
     mv "$EXT.tmp" "$EXT"
 fi
