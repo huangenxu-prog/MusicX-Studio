@@ -75,10 +75,9 @@ def select_sample(catalog,cache,platform,requested=None):
             except (OSError,ValueError,TypeError,AttributeError):
                 continue
         return None
-    # A user-supplied sample ID identifies the track to test using the
-    # configured provider's own access checks. Do not infer rights from size.
-    if requested is None:
-        return None
+    # Use one fixed catalogue sample per platform, preferring complete metadata.
+    # The source's original access checks remain intact; never override a denial.
+    candidates.sort(key=lambda x:("128k" not in x[1]["types"],x[0]))
     return (candidates[0][0],candidates[0][1]) if candidates else None
 
 def run(platforms, ids):
@@ -113,7 +112,7 @@ def self_test():
         cache.execute("CREATE TABLE metadata(platform,original,fields,checked)")
         cat.execute("INSERT INTO variant VALUES('tx','song','a',?)",(json.dumps(
             {"title":"test","artist":"artist","songId":42,"strMediaMid":"mid"}),))
-        assert select_sample(cat,cache,"tx") is None
+        assert select_sample(cat,cache,"tx")[0]=="a"
         assert select_sample(cat,cache,"tx","a")[0]=="a"
         assert select_sample(cat,cache,"tx","not-present") is None
     print("ACCEPTANCE_SELF_TEST_OK")
