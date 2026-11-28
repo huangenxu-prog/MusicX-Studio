@@ -15,13 +15,14 @@ def eligible_sources(db, fingerprints, platform):
             and platform in metadata[fp].get("requested_platforms",[])
             and metadata[fp].get("requested_enabled",True) is not False]
 
-def first_verified(sources, resolve, verify, *, budget=12):
+def first_verified(sources, resolve, verify, *, budget=12, on_error=None):
     """Return first HEAD-verified result. No audio transfer or URL logging."""
     def attempt(fp):
         try:
             result=resolve(fp)
             return result if result and verify(result) else None
-        except Exception:
+        except Exception as exc:
+            if on_error is not None:on_error(fp,exc)
             return None
     deadline=monotonic()+budget
     pending={_POOL.submit(attempt,fp) for fp in tuple(sources)[:6]}
