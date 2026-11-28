@@ -5,6 +5,8 @@ on:
     paths:
       - 'lx-engine/**'
       - 'server/lx_fixture_engine.py'
+      - 'server/lx_bridge_probe.py'
+      - 'server/lx_metadata_*.py'
       - 'server/engine_contract.py'
       - '.github/workflows/lx-engine.yml'
   workflow_dispatch:
@@ -30,6 +32,8 @@ jobs:
       - name: Install fixture bundler
         run: npm install --prefix "$RUNNER_TEMP/lx-tools" --ignore-scripts --no-audit --no-fund esbuild@0.25.5
       - name: Exercise original upstream preload with offline fixture
+        env:
+          STUDIO_LX_BRIDGE_TEST: '1'
         run: node lx-engine/tests/smoke.mjs .lx-upstream "$RUNNER_TEMP/lx-tools/node_modules/.bin/esbuild" "$RUNNER_TEMP/lx-fixture.js"
       - name: Verify Python dispatch through real upstream offline subprocess
         run: |
