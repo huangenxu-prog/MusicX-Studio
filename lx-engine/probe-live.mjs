@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import net from 'node:net';
 const [bundlePath,scriptPath,socketPath]=process.argv.slice(2);
 const start=Date.now(), timers=new Map();
-let seq=0,requests=0,phase='registration',status='error',platforms={},host=null,deadline;
+let seq=0,requests=0,phase='registration',status='error',platforms={},host=null,deadline,candidate=null,returnURL=false;
 const errors={};
 function metadataRequest(opts) {
   requests++;
@@ -36,6 +36,7 @@ const context=vm.createContext({
 },{codeGeneration:{strings:false,wasm:false}});
 try {
   const input=JSON.parse(fs.readFileSync(0,'utf8'));
+  returnURL=input.returnURL===true;
   const script=fs.readFileSync(scriptPath,'utf8');
   vm.runInContext(fs.readFileSync(bundlePath,'utf8'),context,{timeout:1500});
   const api=context.LXHarness;
@@ -48,8 +49,8 @@ try {
     const url=await Promise.race([api.exposeObject.getMusicUrl({...input.musicInfo,source:input.source},input.quality),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('deadline')),12000);})]);
     const u=new URL(url);
     if(u.protocol!=='https:'||u.username||u.password)throw Error('invalid URL');
-    host=u.hostname;status='candidate';
+    host=u.hostname;candidate=u.href;status='candidate';
   }
 }catch{status=phase==='registration'?'registration_failed':'resolution_failed';}
 finally{clearTimeout(deadline);for(const t of timers.values())clearTimeout(t);}
-process.stdout.write(JSON.stringify({status,phase,requests,platforms,host,errors,ms:Date.now()-start})+'\n',()=>process.exit(0));
+process.stdout.write(JSON.stringify({status,phase,requests,platforms,host,errors,ms:Date.now()-start,...(returnURL&&candidate?{url:candidate}:{})})+'\n',()=>process.exit(0));
