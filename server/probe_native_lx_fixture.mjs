@@ -8,21 +8,23 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const data='/var/lib/musicxstudio-reference-anylisten';
+const data=process.env.STUDIO_LX_REFERENCE_DATA||'/var/lib/musicxstudio-reference-anylisten';
+const port=Number(process.env.STUDIO_LX_REFERENCE_PORT||9500);
+const baseURL='http://127.0.0.1:'+port;
 const extId='musicxstudio-lx-direct';
 const archive=path.resolve(process.argv[2] || '/nonexistent');
 const config=createRequire(import.meta.url)(path.join(data,'config.cjs'));
-const req=createRequire('/opt/musicxstudio-reference/rpc-client/package.json');
+const req=createRequire(process.env.STUDIO_LX_REFERENCE_RPC_PACKAGE||'/opt/musicxstudio-reference/rpc-client/package.json');
 const lib=await import(pathToFileURL(req.resolve('message2call')).href);
 const createMessage2Call=lib.createMessage2Call??lib.default?.createMessage2Call;
 const hash=(type,s)=>createHash(type).update(s).digest('hex');
 const salt=randomBytes(16).toString('hex');
-const auth=await fetch('http://127.0.0.1:9500/api/ipc/ah',{
+const auth=await fetch(baseURL+'/api/ipc/ah',{
   method:'POST',headers:{m:hash('sha256',config.password+salt),s:salt},signal:AbortSignal.timeout(10000)
 });
 const token=auth.headers.get('token');
 if(!auth.ok||!token)throw Error('Reference authentication failed');
-const socket=new WebSocket('ws://127.0.0.1:9500/api/ipc/socket?m='+encodeURIComponent(token)+'&t=main');
+const socket=new WebSocket('ws://127.0.0.1:'+port+'/api/ipc/socket?m='+encodeURIComponent(token)+'&t=main');
 let rpc,remote,timer,staging,fixturePath,installed=false;
 const requests=[];
 const server=http.createServer((req,res)=>{
@@ -57,8 +59,10 @@ try{
   remote=rpc.createRemoteGroup('extension',{timeout:30000});
   const extensions=await remote.getExtensionList();
   if(extensions.some(e=>e.id===extId))throw Error('Existing direct extension: use a fresh reference instance');
-  const stock=await remote.getExtensionConfigValues('lx-api-source-loader',['enabledScripts']);
-  if((stock.enabledScripts??[]).length)throw Error('Reference sources must be inactive');
+  if(extensions.some(e=>e.id==='lx-api-source-loader')){
+    const stock=await remote.getExtensionConfigValues('lx-api-source-loader',['enabledScripts']);
+    if((stock.enabledScripts??[]).length)throw Error('Reference sources must be inactive');
+  }
   const parsed=await remote.downloadAndParseExtension(archive);
   if(parsed?.id!==extId||parsed.version!=='0.1.7')throw Error('Unexpected local package identity');
   await remote.installExtension(parsed);installed=true;

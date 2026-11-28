@@ -31,6 +31,35 @@ jobs:
           export PUB_KEY="$(sed '/^-----/d' "$RUNNER_TEMP/lx-test-pub.pem" | tr -d '\n')"
           bash lx-engine/build_native_extension.sh "$RUNNER_TEMP/native-lx"
           node --check server/probe_native_lx_fixture.mjs
+      - name: Exercise native runtime with a synthetic source
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          ref="$RUNNER_TEMP/native-reference"
+          mkdir -p "$ref/server" "$ref/data" "$ref/rpc"
+          curl -fsSL --retry 3 --max-time 120 https://github.com/any-listen/any-listen-web-server/releases/download/v0.12.1/any-listen-web-server_v0.12.1.zip -o "$ref/server.zip"
+          echo "d96a16a52b091aad192c57071a047863557f7030f5cebc76a8a6ad01a24e6557  $ref/server.zip" | sha256sum -c -
+          python3 -m zipfile -e "$ref/server.zip" "$ref/server"
+          entry="$(find "$ref/server" -maxdepth 3 -type f -name index.cjs -print -quit)"
+          test -n "$entry"
+          python3 - "$ref/data/config.cjs" <<'PY'
+          import json,secrets,sys
+          from pathlib import Path
+          Path(sys.argv[1]).write_text("module.exports = "+json.dumps({"port":"9500","bindIp":"127.0.0.1","httpLog":False,"allowPublicDir":[],"password":secrets.token_urlsafe(24)})+";\n")
+          PY
+          (cd "$ref/rpc" && npm init -y >/dev/null && npm install --no-audit --no-fund --save-exact message2call@2.0.3)
+          (cd "$(dirname "$entry")" && exec env NODE_ENV=production DATA_PATH="$ref/data" BIND_IP=127.0.0.1 PORT=9500 node "$entry") >"$ref/startup.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            kill -0 "$pid"
+            if grep -q 'App initialized successfully' "$ref/startup.log" && curl -fsS --max-time 2 http://127.0.0.1:9500/ -o /dev/null; then break; fi
+            sleep 1
+          done
+          grep -q 'App initialized successfully' "$ref/startup.log"
+          curl -fsS --max-time 3 http://127.0.0.1:9500/ -o /dev/null
+          install -m 0600 "$RUNNER_TEMP/native-lx/musicxstudio-lx-direct_v0.1.7.alix" "$ref/data/temp/"
+          STUDIO_LX_REFERENCE_DATA="$ref/data" STUDIO_LX_REFERENCE_RPC_PACKAGE="$ref/rpc/package.json" node server/probe_native_lx_fixture.mjs "$ref/data/temp/musicxstudio-lx-direct_v0.1.7.alix"
       - uses: actions/upload-artifact@v4
         with:
           name: native-lx-test-only
