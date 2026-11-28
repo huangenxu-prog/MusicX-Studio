@@ -29,6 +29,7 @@ cleanup() {
     rc=$?
     systemctl stop "$STAGE" >/dev/null 2>&1 || true
     if [ "$rc" -ne 0 ] && [ "$changed" -eq 1 ]; then
+        journalctl -u musicxstudio-lx -n 25 --no-pager -o cat || true
         rm -f "$DROPIN"
         systemctl daemon-reload
         systemctl restart musicxstudio-lx
@@ -38,7 +39,7 @@ cleanup() {
 trap cleanup EXIT
 systemd-run --quiet --unit="$STAGE" --property=WorkingDirectory=/opt/musicxstudio/lx/studio-repo \
     --property=RuntimeDirectory=musicxstudio-lx-stage --property=RuntimeDirectoryMode=0755 \
-    --property=PrivateTmp=yes --property=ProtectSystem=strict --property=ProtectHome=yes \
+    --property=UMask=0077 --property=PrivateTmp=yes --property=ProtectSystem=strict --property=ProtectHome=yes \
     --property=MemoryMax=384M --property=TasksMax=96 \
     /usr/bin/python3 -m server.lx_local_worker "$DB" "$BUNDLE" /run/musicxstudio-lx-stage/resolve.sock "$FINGERPRINTS"
 for i in $(seq 1 30); do
@@ -73,6 +74,34 @@ for i in $(seq 1 30); do
     [ -S /run/musicxstudio-lx/resolve.sock ] && break
     sleep 0.2
 done
-curl --max-time 25 -fsS "http://127.0.0.1:8734/api/v1/playback/wy/$SONG" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["provider"]=="studio-lx" and r.get("source_name"); print("API source:",r["source_name"])'
+# Verify the production socket separately before crossing the HTTP boundary.
+runuser -u musicxstudio -- python3 - "$SONG" <<'PY'
+import json,socket,sys,time
+start=time.monotonic()
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+    s.settimeout(20)
+    s.connect("/run/musicxstudio-lx/resolve.sock")
+    s.sendall(json.dumps({"track_id":sys.argv[1]}).encode()+b"\n")
+    r=json.loads(s.makefile("rb").readline(8193))
+print("Production socket:", {k:r.get(k) for k in ("provider","source_name","track_id")} if isinstance(r,dict) else "no result", "ms:",round((time.monotonic()-start)*1000))
+if not r or r.get("provider")!="studio-lx" or not r.get("source_name"):
+    raise SystemExit("Production socket validation failed")
+PY
+python3 - "$SONG" <<'PY'
+import json,sys,time,urllib.request
+song=sys.argv[1]
+for attempt in range(1,3):
+    start=time.monotonic()
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8734/api/v1/playback/wy/"+song,timeout=25) as resp:
+            r=json.load(resp)
+        print("API attempt",attempt,{k:r.get(k) for k in ("provider","source_name","track_id")},"ms:",round((time.monotonic()-start)*1000),flush=True)
+        if r.get("provider")=="studio-lx" and r.get("source_name"):
+            break
+    except Exception as exc:
+        print("API attempt",attempt,type(exc).__name__,flush=True)
+else:
+    raise SystemExit("HTTP API did not return a multi-source worker result")
+PY
 echo "Multi-source worker enabled; configured providers: $(awk -F, '{print NF}' <<<"$FINGERPRINTS")"
 changed=0
