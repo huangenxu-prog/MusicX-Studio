@@ -30,6 +30,11 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app
 
+      - name: Test Studio cached launch and outage recovery
+        run: |
+          swiftc -parse-as-library MusicX/MusicSources/MusicSourceModels.swift MusicX/Features/Home/StudioFeed.swift scripts/studio-tests/StudioRegression.swift -o "$RUNNER_TEMP/studio-tests"
+          "$RUNNER_TEMP/studio-tests"
+
       - name: Test library playback queue
         run: |
           swiftc MusicX/Features/Home/LibraryQueue.swift \
@@ -96,6 +101,7 @@ jobs:
           assert all(s['contents'].strip() for s in scripts)
           print('Verified four bundled LX scripts in archived app')
           PYCODE
+          test -s build/MusicX.xcarchive/Products/Applications/MusicX.app/Settings.bundle/Root.plist
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist | grep -qx audio
           /usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSExceptionDomains:yinyue.haitangw.net:NSExceptionAllowsInsecureHTTPLoads' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist | grep -qx true

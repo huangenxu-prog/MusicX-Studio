@@ -19,6 +19,7 @@ struct MXReferenceDetail: View {
     @State private var chart = "热歌榜"
 
     private var isArtist: Bool {
+        if case .studio(let dest) = route { return dest.kind == "artist" }
         if case .musicCategory(_, let subtitle, _, _) = route {
             return subtitle == "歌手"
         }
@@ -26,6 +27,7 @@ struct MXReferenceDetail: View {
     }
 
     private var isAlbum: Bool {
+        if case .studio(let dest) = route { return dest.kind == "album" }
         if case .album = route { return true }
         return false
     }
@@ -51,6 +53,7 @@ struct MXReferenceDetail: View {
 
     private var visibleTitle: String {
         switch route {
+        case .studio(let dest): dest.title
         case .daily: "每日推荐"
         case .newReleases: "新歌速递"
         case .featuredPick: "我喜欢"
@@ -78,6 +81,7 @@ struct MXReferenceDetail: View {
 
     private var headerCover: URL? {
         switch route {
+        case .studio(let dest): dest.artwork ?? tracks.first?.artworkURL
         case .playlistByID(let playlist): playlist.artworkURL ?? tracks.first?.artworkURL
         default: tracks.first?.artworkURL ?? playlists.first?.artworkURL
         }
@@ -460,6 +464,7 @@ struct MXReferenceDetail: View {
         let catalog = MusicCatalogSearchEngine()
         do {
             switch route {
+            case .studio(let dest): tracks = try await dest.load()
             case .daily:
                 tracks = try await PlatformCollectionCatalog()
                     .firstTwoPlatformRecommendations(count: 50)

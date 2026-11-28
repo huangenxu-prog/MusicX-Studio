@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum MusicDiscoveryRoute: Identifiable {
+    case studio(StudioDestination)
     case daily, playlists, featuredPlaylists, albums, charts, newReleases
     case chart(String)
     case featuredPick
@@ -10,6 +11,7 @@ enum MusicDiscoveryRoute: Identifiable {
     case musicCategory(title: String, subtitle: String, artwork: String, keyword: String)
     var id: String {
         switch self {
+        case .studio(let dest): "studio-" + dest.id
         case .daily: "daily"
         case .playlists: "playlists"
         case .featuredPlaylists: "featured-playlists"
@@ -122,6 +124,7 @@ struct MusicDiscoveryPage: View {
 
     private var title: String {
         switch route {
+        case .studio(let dest): dest.title
         case .daily: "每日推荐"
         case .featuredPick: "我喜欢"
         case .playlists: "心情歌单"
@@ -137,6 +140,7 @@ struct MusicDiscoveryPage: View {
     }
     private var query: String {
         switch route {
+        case .studio(let dest): dest.title
         case .daily: "陈奕迅"
         case .playlists: "华语歌手"
         case .featuredPlaylists, .featuredPick, .albums: ""
@@ -209,6 +213,13 @@ struct MusicDiscoveryPage: View {
                     VStack(alignment: .leading, spacing: 24) {
                         topBar
                         switch route {
+                        case .studio(let dest):
+                            playlistDetailHeader(title: dest.title, subtitle: nil, countLabel: "共 \(songs.count) 首歌曲", categoryLabel: title) {
+                                AsyncImage(url: dest.artwork) { phase in
+                                    if let image = phase.image { image.resizable().scaledToFill() }
+                                    else { Image("featured_playlist").resizable().scaledToFill() }
+                                }
+                            }
                         case .daily: dailyDiscoveryHeader
                         case .featuredPick: favoritesDiscoveryHeader
                         case .playlists: playlistIntro
@@ -423,7 +434,7 @@ struct MusicDiscoveryPage: View {
 
     private var usesPlaylistDetailAtmosphere: Bool {
         switch route {
-        case .playlistByID, .playlist, .musicCategory, .newReleases, .daily, .featuredPick:
+        case .studio, .playlistByID, .playlist, .musicCategory, .newReleases, .daily, .featuredPick:
             return true
         default: return false
         }
@@ -1857,6 +1868,7 @@ struct MusicDiscoveryPage: View {
         do {
             var result: [MusicSong]
             switch route {
+            case .studio(let dest): result = try await dest.load()
             case .charts, .chart:
                 result = []
             case .daily:

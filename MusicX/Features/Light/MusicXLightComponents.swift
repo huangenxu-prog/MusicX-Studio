@@ -220,7 +220,9 @@ struct MXLightTrackRow: View {
     }
 }
 
-struct MXLightHome: View {
+struct MXLightHome<Published: View>: View {
+    let usesStudio: Bool
+    @ViewBuilder let published: () -> Published
     let songs: [MXLightTrack]
     let collections: [MXLightCollection]
     let currentTrackID: Int?
@@ -291,32 +293,12 @@ struct MXLightHome: View {
                 }
                 .padding(.bottom, 22)
 
-                Button {
-                    // This is a random song from the already loaded recommendation
-                    // catalog, not an unimplemented personalized radio algorithm.
+                if usesStudio {
+                    published()
+                } else {
+                StudioRadioCard(title: "一键随心听", light: true) {
                     if let id = songs.randomElement()?.id { onSong(id) }
-                } label: {
-                    HStack(spacing: 14) {
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text("不知道听什么？")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Color(red: 216/255, green: 210/255, blue: 198/255))
-                            Text("一键随心听")
-                                .font(.system(size: 26, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                        Spacer()
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 26))
-                            .foregroundStyle(.white)
-                            .frame(width: 64, height: 64)
-                            .background(MXLight.red, in: Circle())
-                    }
-                    .padding(.horizontal, 20)
-                    .frame(height: 139)
-                    .background(MXLight.ink, in: RoundedRectangle(cornerRadius: 24))
                 }
-                .buttonStyle(.plain)
                 .disabled(songs.isEmpty)
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -430,6 +412,7 @@ struct MXLightHome: View {
                     }
                 }
                 .padding(.top, 26)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.top, 14)
@@ -1279,5 +1262,35 @@ struct MXLightSettings: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct StudioRadioCard: View {
+    let title: String
+    let light: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("不知道听什么？")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(red: 216/255, green: 210/255, blue: 198/255))
+                    Text(title)
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                Spacer()
+                Image(systemName: "play.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.white)
+                    .frame(width: 64, height: 64)
+                    .background(MXLight.red, in: Circle())
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 139)
+            .background(light ? MXLight.ink : MusicXTheme.background, in: RoundedRectangle(cornerRadius: 24))
+
+        }.buttonStyle(.plain)
     }
 }

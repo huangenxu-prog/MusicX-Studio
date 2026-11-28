@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>PreferenceSpecifiers</key><array>
+<dict><key>Type</key><string>PSGroupSpecifier</string><key>Title</key><string>MusicX Studio</string><key>FooterText</key><string>输入内容服务器的 HTTPS 地址。留空使用原有首页。</string></dict>
+<dict><key>Type</key><string>PSTextFieldSpecifier</string><key>Title</key><string>内容服务器</string><key>Key</key><string>studioServer</string><key>DefaultValue</key><string></string><key>KeyboardType</key><string>URL</string><key>AutocapitalizationType</key><string>None</string><key>AutocorrectionType</key><string>No</string></dict>
+</array></dict></plist>

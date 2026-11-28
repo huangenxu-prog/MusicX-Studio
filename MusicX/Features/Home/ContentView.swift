@@ -124,6 +124,11 @@ private struct MusicXPageBackground: View {
 }
 
 struct ContentView: View {
+    @AppStorage("studioServer") private var studioAddress = ""
+    @State private var studioFeed: StudioFeed?
+    @State private var studioOrigin: URL?
+    @State private var studioRefreshToken: UUID?
+
     @State private var selectedTab: MainTab = .home
     @AppStorage("musicx.appearance") private var appearanceMode = "classic"
     @State private var lightLibrarySegment = "playlists"
@@ -311,8 +316,32 @@ struct ContentView: View {
 
     private var finalAppView: some View {
         lightPresentedView
-            .task { await loadHomeSongs() }
-            .task { await loadOfficialCollections() }
+            .task(id: studioAddress + (scenePhase == .active ? "#active" : "#inactive")) {
+                guard scenePhase == .active else { return }
+                guard let server = StudioServer(studioAddress) else {
+                    studioOrigin = nil
+                    studioFeed = nil
+                    studioRefreshToken = nil
+                    async let a: Void = loadHomeSongs()
+                    async let b: Void = loadOfficialCollections()
+                    _ = await (a,b)
+                    return
+                }
+                if studioOrigin != server.base {
+                    studioOrigin = server.base
+                    studioRefreshToken = nil
+                    studioFeed = server.cached()
+                }
+                while !Task.isCancelled {
+                    await refreshStudio(server)
+                    if studioFeed == nil && !Task.isCancelled {
+                        async let a: Void = loadHomeSongs()
+                        async let b: Void = loadOfficialCollections()
+                        _ = await (a,b)
+                    }
+                    do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                }
+            }
     }
 
     private var lightPresentedView: some View {
@@ -773,6 +802,8 @@ struct ContentView: View {
         switch selectedTab {
         case .home:
             MXLightHome(
+                usesStudio: studioFeed != nil,
+                published: { publishedSections(light: true) },
                 songs: songs.map(lightSong), collections: homeOfficialCollections.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
                 onDaily: { discoveryRoute = .daily },
@@ -995,10 +1026,15 @@ struct ContentView: View {
         ZStack(alignment: .top) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 15) {
-                    heroAndRecommendation
-                    chartSection
-                    newMusicSection
-                    featuredCollectionSection
+                    if studioFeed != nil {
+                        heroHeader
+                        publishedSections(light: false)
+                    } else {
+                        heroAndRecommendation
+                        chartSection
+                        newMusicSection
+                        featuredCollectionSection
+                    }
                 }
                 .padding(.top, 0)
                 .padding(.bottom, 8)
@@ -1031,6 +1067,124 @@ struct ContentView: View {
         .ignoresSafeArea(edges: .top)
     }
 
+    @ViewBuilder
+    private func publishedSections(light: Bool) -> some View {
+        if let feed = studioFeed, let server = StudioServer(studioAddress) {
+            let sections = feed.sections.filter { !$0.items.isEmpty }
+            ForEach(StudioSectionGroup.groups(sections, light: light)) { group in
+                if light && group.isScenes {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 9) {
+                            ForEach(group.sections) { section in
+                                Menu {
+                                    ForEach(section.items) { item in
+                                        Button(item.title) { discoveryRoute = .studio(StudioDestination(item: item, server: server)) }
+                                    }
+                                } label: {
+                                    Text(section.name).font(.system(size: 14)).foregroundStyle(MXLight.ink)
+                                        .padding(.horizontal, 17).frame(height: 40).background(MXLight.cream, in: Capsule())
+                                }
+                            }
+                        }
+                    }.padding(.top, 18)
+                } else {
+                    ForEach(group.sections) { section in
+                        publishedSection(section, server: server, light: light)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func publishedSection(_ section: StudioSection, server: StudioServer, light: Bool) -> some View {
+        let tracks = section.items.compactMap(\.song)
+        let route = MusicDiscoveryRoute.studio(StudioDestination(section: section, server: server))
+        if section.type == "radio" {
+            StudioRadioCard(title: section.name, light: light) {
+                let queue = tracks.shuffled()
+                if let first = queue.first { playCollectionTrack(first, in: queue) }
+            }.padding(.horizontal, light ? 0 : 16)
+        } else if section.type == "daily" && !light {
+            recommendationCards(name: section.name, target: route)
+        } else if section.type == "daily" && light {
+            Button { discoveryRoute = route } label: {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(section.name).font(.system(size: 17, weight: .bold))
+                    Text("\(tracks.count) 首 · 每日更新").font(.system(size: 11))
+                }.foregroundStyle(MXLight.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 97).padding(.horizontal, 14)
+                    .background(MXLight.ochre, in: RoundedRectangle(cornerRadius: 18))
+            }.buttonStyle(.plain).padding(.top, 18)
+        } else {
+            VStack(alignment: .leading, spacing: light ? 13 : 10) {
+                if light {
+                    MXLightSectionTitle(title: section.name, onMore: tracks.isEmpty ? nil : { discoveryRoute = route }, moreLabel: "全部")
+                } else {
+                    homeSectionTitle(section.name, action: tracks.isEmpty ? nil : { discoveryRoute = route })
+                }
+                if !tracks.isEmpty {
+                    ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                        let song = appSong(from: track)
+                        if light {
+                            MXLightTrackRow(track: lightSong(song), index: index,
+                                            onPlay: { playCollectionTrack(track, in: tracks) },
+                                            onFavorite: { toggleFavorite(song) }, favorite: favorites.contains(song.id),
+                                            isCurrent: currentSong?.id == song.id, isPlaying: playerStore.isPlaying)
+                        } else {
+                            homeNewMusicRow(song) { playCollectionTrack(track, in: tracks) }
+                        }
+                    }
+                } else if section.type == "playlists" {
+                    let cols = light ? 2 : 3
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: cols), spacing: 14) {
+                        ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
+                            publishedCard(item, server: server, light: light, index: index,
+                                          width: max(1, (UIScreen.main.bounds.width - (light ? 48 : 28) - CGFloat(cols-1)*12) / CGFloat(cols)))
+                        }
+                    }
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
+                                if !light && section.type == "charts" {
+                                    chartTile(item.title, subtitle: section.name, rank: String(format: "%02d", index+1),
+                                              icon: "waveform", color: [.orange,.purple,.cyan][index % 3], width: 110,
+                                              route: .studio(StudioDestination(item: item, server: server)))
+                                } else {
+                                    publishedCard(item, server: server, light: light, index: index,
+                                                  width: item.kind == "artist" ? 73 : 142)
+                                }
+                            }
+                        }
+                    }
+                }
+            }.padding(.horizontal, light ? 0 : 14).padding(.top, light ? 26 : 0)
+        }
+    }
+
+    private func publishedCard(_ item: StudioItem, server: StudioServer, light: Bool, index: Int, width: CGFloat) -> some View {
+        Button { discoveryRoute = .studio(StudioDestination(item: item, server: server)) } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                Group {
+                    if light { MXLightArtwork(url: item.artworkURL, size: width, variant: index) }
+                    else {
+                        AsyncImage(url: item.artworkURL) { phase in
+                            if let image = phase.image { image.resizable().scaledToFill() }
+                            else { artworkFallback(tint: MusicXTheme.blue) }
+                        }
+                    }
+                }.frame(width: width, height: width).clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: item.kind == "artist" ? width/2 : 15))
+                Text(item.title).font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(light ? MXLight.ink : .white).lineLimit(2)
+                if !item.artist.isEmpty {
+                    Text(item.artist).font(.caption).foregroundStyle(light ? MXLight.muted : MusicXTheme.muted).lineLimit(1)
+                }
+            }.frame(width: width, alignment: .leading)
+        }.buttonStyle(.plain)
+    }
+
     private var heroAndRecommendation: some View {
         VStack(alignment: .leading, spacing: 10) { heroHeader; recommendationSection }
     }
@@ -1059,15 +1213,17 @@ struct ContentView: View {
     }
 
     // Two rectangular gradient entry cards, matching the supplied home reference.
-    private var recommendationSection: some View {
+    private var recommendationSection: some View { recommendationCards() }
+
+    private func recommendationCards(name: String = "每日推荐", target: MusicDiscoveryRoute = .daily) -> some View {
         GeometryReader { proxy in
             let gap: CGFloat = 12
             let width = max(0, (proxy.size.width - gap) / 2)
             HStack(spacing: gap) {
                 recommendationTile(
-                    title: "每日推荐", subtitle: "每日更新", icon: "play.fill",
+                    title: name, subtitle: "每日更新", icon: "play.fill",
                     colors: [Color(red: 0.98, green: 0.61, blue: 0.36), Color(red: 0.70, green: 0.25, blue: 0.48)],
-                    route: .daily, width: width
+                    route: target, width: width
                 )
                 recommendationTile(
                     title: "我喜欢", subtitle: "好音乐总在心里", icon: "heart.fill",
@@ -1891,9 +2047,9 @@ struct ContentView: View {
         }
     }
 
-    private func homeNewMusicRow(_ song: AppSong) -> some View {
+    private func homeNewMusicRow(_ song: AppSong, onPlay: (() -> Void)? = nil) -> some View {
         Button {
-            selectManually(song)
+            if let onPlay { onPlay() } else { selectManually(song) }
         } label: {
             HStack(spacing: 12) {
                 songArtwork(song.onlineSong, tint: song.tint, size: 44)
@@ -2044,8 +2200,8 @@ struct ContentView: View {
         }.buttonStyle(MusicCardPressStyle())
     }
 
-    private func chartTile(_ title: String, subtitle: String, rank: String, icon: String, color: Color, width: CGFloat) -> some View {
-        return Button { discoveryRoute = .chart(title) } label: {
+    private func chartTile(_ title: String, subtitle: String, rank: String, icon: String, color: Color, width: CGFloat, route: MusicDiscoveryRoute? = nil) -> some View {
+        return Button { discoveryRoute = route ?? .chart(title) } label: {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(
@@ -3093,7 +3249,23 @@ struct ContentView: View {
     }
 
     @MainActor
+    private func refreshStudio(_ server: StudioServer) async {
+        guard studioRefreshToken == nil else { return }
+        let token = UUID()
+        studioRefreshToken = token
+        defer { if studioRefreshToken == token { studioRefreshToken = nil } }
+        if let fresh = try? await server.refresh(previous: studioFeed),
+           !Task.isCancelled, studioOrigin == server.base, studioRefreshToken == token {
+            studioFeed = fresh
+        }
+    }
+
+    @MainActor
     private func refreshGlobalCatalog() async {
+        if let server = StudioServer(studioAddress), studioOrigin == server.base {
+            await refreshStudio(server)
+            if studioFeed != nil { return }
+        }
         if let running = globalCatalogRefreshTask {
             await running.value
             return
