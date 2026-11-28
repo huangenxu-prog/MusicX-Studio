@@ -21,6 +21,10 @@ class Connection:
 
 def main():
     opts=json.load(sys.stdin)
+    if opts["url"]=="https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url%7Cmime&titles=File%3ABach_Cello_Suite_1_Prelude_%28BWV_1007%29_Played_by_Chris.ogg":
+        result=request_metadata(opts["url"],"GET",[Endpoint("commons.wikimedia.org","/w/api.php")])
+        print(json.dumps(result))
+        return
     if opts["url"]=="https://api.github.com/repos/any-listen/any-listen-extension-lx-api-source-loader":
         result=request_metadata(opts["url"],str(opts.get("method") or "GET").upper(),
             [Endpoint("api.github.com","/repos/any-listen/any-listen-extension-lx-api-source-loader")])
