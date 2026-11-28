@@ -153,7 +153,7 @@ class StudioTest(unittest.TestCase):
                 result=self.client.get("/api/v1/playback/wy/123")
                 self.assertEqual(result.status_code,200)
                 self.assertEqual(result.headers["cache-control"],"no-store")
-            self.assertEqual(calls,["123"])
+            self.assertEqual(calls,["999","123"])
 
     def test_production_metadata_and_platform_playback(self):
         from .providers import wy_song, song_metadata
@@ -189,11 +189,29 @@ class StudioTest(unittest.TestCase):
                 self.assertEqual(response.json()["quality"],"128k")
                 self.assertEqual(response.headers["cache-control"],"no-store")
             self.assertEqual(backend.call_count,3)
-            self.assertEqual(self.client.get("/api/v1/playback/tx/999").status_code,404)
+            unknown={"source":"tx","sourceID":"999","title":"Outside catalog","artist":"Fixture"}
+            with patch("server.app.lookup_track",return_value=unknown) as lookup:
+                self.assertEqual(self.client.get("/api/v1/playback/tx/999").status_code,200)
+                lookup.assert_called_once_with("tx","999","","")
+                self.assertEqual(backend.call_args.args[3],unknown)
             self.assertEqual(self.client.get("/api/v1/playback/tx/123?quality=bogus").status_code,422)
             self.assertEqual(self.client.get("/api/v1/playback/tx/123?quality=flac").status_code,404)
         with patch("server.app.resolve_configured_track",return_value=Result(Status.DENIED)):
             self.assertEqual(self.client.get("/api/v1/playback/kg/123").status_code,404)
+
+    def test_on_demand_metadata(self):
+        from .studio_playback import lookup_track
+        with patch("server.providers.request",return_value={"songs":[{"id":999,"name":"Fixture"}]}):
+            self.assertEqual(lookup_track("wy","999")["sourceID"],"999")
+        with patch("server.providers.qq_catalog",return_value={"track_info":{"mid":"abc","id":42,"name":"Fixture","file":{"media_mid":"media"}}}):
+            self.assertEqual(lookup_track("tx","abc")["strMediaMid"],"media")
+            self.assertIsNone(lookup_track("tx","other"))
+        with patch("server.providers.request",return_value={"data":{"songinfo":{"id":999,"songName":"Fixture","artist":"Singer"}}}):
+            self.assertEqual(lookup_track("kw","999")["sourceID"],"999")
+            self.assertIsNone(lookup_track("kw","998"))
+        with patch("server.providers.request",return_value={"error_code":0,"data":{"lists":[{"Audioid":999,"OriSongName":"Fixture","FileHash":"hash"}]}}):
+            self.assertEqual(lookup_track("kg","999","Fixture")["hash"],"hash")
+            self.assertIsNone(lookup_track("kg","998","Fixture"))
 
     def test_engine_dispatch(self):
         from .engine_contract import Dispatcher, Track, Result, Status

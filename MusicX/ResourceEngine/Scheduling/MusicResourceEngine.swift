@@ -305,7 +305,13 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
 
         let endpoint = server.base.appendingPathComponent("api/v1/playback").appendingPathComponent(song.source.rawValue).appendingPathComponent(song.sourceID)
         guard var target = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
-        if song.source != .netease { target.queryItems = [URLQueryItem(name: "quality", value: quality.rawValue)] }
+        if song.source != .netease {
+            target.queryItems = [
+                URLQueryItem(name: "quality", value: quality.rawValue),
+                URLQueryItem(name: "title", value: song.title),
+                URLQueryItem(name: "artist", value: song.artist)
+            ]
+        }
         guard let url = target.url else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 22)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
