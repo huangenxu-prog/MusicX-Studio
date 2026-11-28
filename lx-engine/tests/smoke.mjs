@@ -27,6 +27,7 @@ export { exposeObject };
 export const state = () => JSON.stringify({registered, requests});
 `;
 const bundle = execFileSync(esbuild, ['--bundle','--loader=ts','--platform=neutral','--format=iife','--global-name=LXHarness','--log-level=error'], {cwd:upstream,input:entry,encoding:'utf8',maxBuffer:4*1024*1024});
+if (process.argv[4]) fs.writeFileSync(process.argv[4], bundle, {mode:0o600});
 const context = vm.createContext({}, {codeGeneration:{strings:false,wasm:false}});
 vm.runInContext(bundle, context, {timeout:2000});
 const api = context.LXHarness;
