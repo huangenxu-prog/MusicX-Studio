@@ -3,6 +3,7 @@ name: MusicX iOS build
 on:
   push:
     branches:
+      - main
       - ios/initial-scaffold
       - home/final-design-asset-pass
   workflow_dispatch:
