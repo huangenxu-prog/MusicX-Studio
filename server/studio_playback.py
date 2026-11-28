@@ -31,43 +31,21 @@ def lookup_track(platform, original, title="", artist=""):
         rows = p.request(p.WY+"song/detail",ids="["+original+"]").get("songs",[])
         row = next((r for r in rows if str(r.get("id"))==original),None)
         return p.wy_song(row) if row else None
-    if platform == "tx":
-        data = p.qq_catalog("music.pf_song_detail_svr","get_song_detail_yqq",{"song_mid":original})
-        row = data.get("track_info") or {}
-        if str(row.get("mid") or row.get("songmid")) != original:
-            return None
-        album = row.get("album") or {}
-        file = row.get("file") or {}
-        return p.entity("tx","song",original,row.get("title") or row.get("name"),
-                        p.names(row.get("singer") or []),album=album.get("name"),
-                        albumID=album.get("mid"),duration=row.get("interval"),
-                        songId=row.get("id") or row.get("songid"),
-                        strMediaMid=file.get("media_mid") or row.get("strMediaMid"))
-    if platform == "kg":
-        keyword = " ".join(x.strip()[:160] for x in (title,artist) if x.strip())
-        if not keyword:
-            return None
-        data = p.request("https://songsearch.kugou.com/song_search_v2",keyword=keyword,page=1,
-                         pagesize=30,userid=0,clientver="",platform="WebFilter")
-        if data.get("error_code") != 0:
-            return None
-        rows = (data.get("data") or {}).get("lists") or []
-        row = next((r for r in rows if str(r.get("Audioid"))==original),None)
-        if not row or not row.get("FileHash"):
-            return None
-        return p.entity("kg","song",original,row.get("OriSongName") or row.get("SongName"),
-                        p.names(row.get("Singers") or []) or row.get("SingerName"),album=row.get("AlbumName"),
-                        albumID=row.get("AlbumID"),duration=row.get("Duration"),hash=row["FileHash"])
     return None
 
-
-def client_track(platform, original, title, artist, album="", album_id="", duration=0):
-    """Adapt the client's existing song metadata to the upstream LX input mapper.
-    No new media supplier, no alternate track, no external lookup.
-    """
+def client_track(platform, original, title, artist, album="", album_id="", duration=0,
+                 song_number=0, media_mid="", album_mid="", track_hash=""):
+    """Preserve actual platform metadata; never fabricate a missing ID or hash."""
     import math
-    if platform != "kw" or not title.strip():
+    if platform not in ("tx","kw","kg") or not title.strip():
         return None
-    return dict(source=platform,sourceID=original,title=title[:512],artist=artist[:512],
+    item = dict(source=platform,sourceID=original,title=title[:512],artist=artist[:512],
                 album=album[:512],albumID=album_id[:128],
                 duration=duration if math.isfinite(duration) and duration >= 0 else 0)
+    if platform=="tx":
+        if song_number>0: item["songId"]=song_number
+        if media_mid: item["strMediaMid"]=media_mid[:128]
+        if album_mid: item["albumMid"]=album_mid[:128]
+    elif platform=="kg" and track_hash:
+        item["hash"]=track_hash[:128]
+    return item

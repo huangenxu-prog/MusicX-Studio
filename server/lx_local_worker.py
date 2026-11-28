@@ -99,18 +99,16 @@ def resolve_platform(db,bundle,platform,song,quality,fingerprints,item=None):
     """Use the same isolated LX runtime as acceptance, with exact catalog identity."""
     if platform not in ("tx","kw","kg") or quality!="128k" or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song):
         return None
-    from .lx_metadata_integration import enrich, read_only
-    from .lx_metadata_collect import CACHE
+    from .lx_metadata_integration import read_only
+    from .lx_catalog_metadata import to_anylisten, to_lx
     from contextlib import closing
     # The API reads the live WAL database in its own service sandbox.
     # Do not reopen that database inside the read-only root worker.
     if not isinstance(item,dict) or item.get("source")!=platform or str(item.get("sourceID"))!=song:
         return None
-    try:
-        with closing(read_only(CACHE)) as cache:
-            info,_=enrich(platform,song,item,cache)
-    except (OSError,sqlite3.Error):
-        info,_=enrich(platform,song,item,None)
+    # Follow the upstream LX field mapping directly. Do not read a second
+    # metadata database in the playback worker.
+    info=to_lx(to_anylisten(platform,song,item))
     if platform=="tx" and not (info.get("songId") and info.get("strMediaMid")):return None
     if platform=="kg" and not info.get("hash"):return None
     with closing(read_only(db)) as conn:

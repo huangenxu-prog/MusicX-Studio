@@ -311,12 +311,18 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
                 URLQueryItem(name: "title", value: song.title),
                 URLQueryItem(name: "artist", value: song.artist)
             ]
-            if song.source == .kuwo {
-                target.queryItems?.append(contentsOf: [
-                    URLQueryItem(name: "album", value: song.album ?? ""),
-                    URLQueryItem(name: "album_id", value: song.albumID ?? ""),
-                    URLQueryItem(name: "duration", value: String(song.duration ?? 0))
-                ])
+            target.queryItems?.append(contentsOf: [
+                URLQueryItem(name: "album", value: song.album ?? ""),
+                URLQueryItem(name: "album_id", value: song.albumID ?? ""),
+                URLQueryItem(name: "duration", value: String(song.duration ?? 0))
+            ])
+            if song.source == .qq {
+                if let number = song.songId { target.queryItems?.append(URLQueryItem(name: "song_number", value: String(number))) }
+                if let mid = song.strMediaMid { target.queryItems?.append(URLQueryItem(name: "media_mid", value: mid)) }
+                if let mid = song.albumMid { target.queryItems?.append(URLQueryItem(name: "album_mid", value: mid)) }
+            }
+            if song.source == .kugou, let hash = song.hash {
+                target.queryItems?.append(URLQueryItem(name: "track_hash", value: hash))
             }
         }
         guard let url = target.url else { return nil }

@@ -189,11 +189,14 @@ class StudioTest(unittest.TestCase):
                 self.assertEqual(response.json()["quality"],"128k")
                 self.assertEqual(response.headers["cache-control"],"no-store")
             self.assertEqual(backend.call_count,3)
-            unknown={"source":"tx","sourceID":"999","title":"Outside catalog","artist":"Fixture"}
-            with patch("server.app.lookup_track",return_value=unknown) as lookup:
-                self.assertEqual(self.client.get("/api/v1/playback/tx/999").status_code,200)
-                lookup.assert_called_once_with("tx","999","","")
-                self.assertEqual(backend.call_args.args[3],unknown)
+            with patch("server.app.lookup_track",side_effect=AssertionError("unexpected lookup")):
+                self.assertEqual(self.client.get("/api/v1/playback/tx/999",params={"title":"Outside catalog","artist":"Fixture","song_number":42,"media_mid":"media"}).status_code,200)
+                item=backend.call_args.args[3]
+                self.assertEqual(item["sourceID"],"999")
+                self.assertEqual(item["songId"],42)
+                self.assertEqual(item["strMediaMid"],"media")
+                self.assertEqual(self.client.get("/api/v1/playback/kg/999",params={"title":"Fixture","track_hash":"real-hash"}).status_code,200)
+                self.assertEqual(backend.call_args.args[3]["hash"],"real-hash")
             self.assertEqual(self.client.get("/api/v1/playback/tx/123?quality=bogus").status_code,422)
             self.assertEqual(self.client.get("/api/v1/playback/tx/123?quality=flac").status_code,404)
         with patch("server.app.resolve_configured_track",return_value=Result(Status.DENIED)):
@@ -203,16 +206,9 @@ class StudioTest(unittest.TestCase):
         from .studio_playback import lookup_track
         with patch("server.providers.request",return_value={"songs":[{"id":999,"name":"Fixture"}]}):
             self.assertEqual(lookup_track("wy","999")["sourceID"],"999")
-        with patch("server.providers.qq_catalog",return_value={"track_info":{"mid":"abc","id":42,"name":"Fixture","file":{"media_mid":"media"}}}):
-            self.assertEqual(lookup_track("tx","abc")["strMediaMid"],"media")
-            self.assertIsNone(lookup_track("tx","other"))
-        # Kuwo already has a native ID and the client's metadata; do not re-query
-        # the unreliable lyrics/detail endpoint.
-        with patch("server.providers.request",side_effect=AssertionError("unexpected metadata request")):
-            self.assertIsNone(lookup_track("kw","999"))
-        with patch("server.providers.request",return_value={"error_code":0,"data":{"lists":[{"Audioid":999,"OriSongName":"Fixture","FileHash":"hash"}]}}):
-            self.assertEqual(lookup_track("kg","999","Fixture")["hash"],"hash")
-            self.assertIsNone(lookup_track("kg","998","Fixture"))
+        with patch("server.providers.request",side_effect=AssertionError("unexpected metadata request")), patch("server.providers.qq_catalog",side_effect=AssertionError("unexpected metadata request")):
+            for platform in ("tx","kw","kg"):
+                self.assertIsNone(lookup_track(platform,"999"))
 
     def test_kuwo_client_metadata(self):
         from .engine_contract import Result, Status

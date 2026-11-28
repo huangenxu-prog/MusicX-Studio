@@ -139,6 +139,9 @@ struct MusicSong: Identifiable, Codable, Hashable, Sendable {
     var pictureID: String?
     var lyricID: String?
     var copyrightID: String? = nil
+    var songId: Int? = nil
+    var strMediaMid: String? = nil
+    var albumMid: String? = nil
 }
 
 enum MusicSourceError: LocalizedError {
