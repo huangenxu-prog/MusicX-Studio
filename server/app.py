@@ -213,14 +213,14 @@ def playback(song_id: str):
     if not re.fullmatch(r"[1-9][0-9]{0,18}", song_id):
         raise HTTPException(422,"无效歌曲 ID")
     with database() as db:
-        known = db.execute("SELECT 1 FROM variant WHERE platform='wy' AND kind='song' AND original=?", (song_id,)).fetchone()
+        known = db.execute("SELECT payload FROM variant WHERE platform='wy' AND kind='song' AND original=?", (song_id,)).fetchone()
     if not known:
         raise HTTPException(404,"歌曲未收录")
     try:
         result = None
         if os.environ.get("STUDIO_LX_PLAYBACK") == "1":
-            from .lx_local_worker import resolve_local
-            result = resolve_local(song_id)
+            from .lx_ipc import resolve_local, track_info
+            result = resolve_local(song_id,track_info(song_id,json.loads(known[0])))
         if not result:
             result = resolver.resolve(song_id)
     except (OSError, ValueError, TypeError, AttributeError):
