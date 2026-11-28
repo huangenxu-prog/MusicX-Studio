@@ -1,0 +1,53 @@
+name: Studio LX playback integration
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/lx_local_worker.py'
+      - 'server/lx_live_probe.py'
+      - 'server/lx_request_adapter.py'
+      - 'server/deploy_lx_playback.sh'
+      - 'server/app.py'
+      - 'lx-engine/probe-live.mjs'
+      - '.github/workflows/lx-playback.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m compileall -q server
+      - run: bash -n server/deploy_lx_playback.sh
+      - run: node --check lx-engine/probe-live.mjs
+      - name: Local API socket contract and native authorization gate
+        run: |
+          python3 - <<'PY'
+          import socketserver, tempfile, threading
+          from pathlib import Path
+          from unittest.mock import patch
+          from server.lx_local_worker import LocalHandler, resolve_local
+          answer={"url":"https://m801.music.126.net/fixture.mp3","provider":"studio-lx","track_id":"42","resolved_source":"wy","bitrate":128000,"expires_in":30}
+          with tempfile.TemporaryDirectory() as tmp:
+              path=str(Path(tmp)/"worker.sock")
+              with socketserver.UnixStreamServer(path,LocalHandler) as server:
+                  server.db=server.bundle=server.fingerprint=None
+                  t=threading.Thread(target=server.serve_forever,daemon=True)
+                  t.start()
+                  try:
+                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=None), patch("server.lx_local_worker.resolve_one") as lx:
+                          assert resolve_local("42",path) is None
+                          lx.assert_not_called()
+                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=answer), patch("server.lx_local_worker.resolve_one",return_value=answer), patch("server.lx_local_worker.verify_https",return_value=True):
+                          assert resolve_local("42",path)==answer
+                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=answer), patch("server.lx_local_worker.resolve_one",return_value=answer), patch("server.lx_local_worker.verify_https",return_value=False):
+                          assert resolve_local("42",path) is None
+                  finally:
+                      server.shutdown()
+                      t.join()
+          assert resolve_local("42",path) is None
+          print("Local API response, authorization gate, HEAD failure and missing worker passed")
+          PY
