@@ -1,0 +1,20 @@
+name: Studio real song diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'server/song_probe.py'
+      - '.github/workflows/song-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check exact recording and native authorized playback
+        run: python3 -m server.song_probe
