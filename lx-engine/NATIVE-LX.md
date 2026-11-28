@@ -20,6 +20,8 @@ update identity.
 The reference fixture checks two consecutive resolutions on one initialized
 script, native metadata requests, no media requests, and source enable/disable.
 It installs only a synthetic source in the independent reference instance,
-then removes the test extension. Production cutover is not performed by
-these files. The Studio API adapter, native source preference migration,
-and live host isolation/compatibility still require validation before cutover.
+then removes the test extension. The thin Studio transport now forwards the existing Any Listen metadata
+structure to the persistent official host. The fixture tests that transport
+as well as native quality selection. Production cutover is not performed by
+these files; native source preference migration and live host
+isolation/compatibility still require validation before cutover.

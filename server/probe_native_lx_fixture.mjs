@@ -5,7 +5,9 @@ import path from 'node:path';
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const data=process.env.STUDIO_LX_REFERENCE_DATA||'/var/lib/musicxstudio-reference-anylisten';
@@ -25,7 +27,7 @@ const auth=await fetch(baseURL+'/api/ipc/ah',{
 const token=auth.headers.get('token');
 if(!auth.ok||!token)throw Error('Reference authentication failed');
 const socket=new WebSocket('ws://127.0.0.1:'+port+'/api/ipc/socket?m='+encodeURIComponent(token)+'&t=main');
-let rpc,remote,timer,staging,fixturePath,installed=false;
+let rpc,remote,timer,staging,fixturePath,bridge,installed=false;
 const requests=[];
 const server=http.createServer((req,res)=>{
   requests.push({method:req.method,path:req.url,range:req.headers.range??null});
@@ -111,12 +113,31 @@ try{
     const result=await rpc.remote.getMusicUrl({musicInfo,quality:'128k',isRefresh:true});
     if(result?.url!==base+'/fixture.mp3?n='+i||result.quality!=='128k')throw Error('Direct URL or persistent script state mismatch');
   }
-  if(requests.length!==2||requests.some(r=>r.method!=='GET'||r.path!=='/metadata'||r.range!==null))throw Error('Unexpected media access');
+  // Test the real Studio Python adapter through the native transport.
+  const bridgeSocket=path.join(staging,'bridge.sock');
+  bridge=spawn(process.execPath,[fileURLToPath(new URL('./lx_native_worker.mjs',import.meta.url)),bridgeSocket],{stdio:'inherit'});
+  for(let i=0;i<50&&!fs.existsSync(bridgeSocket);i++){
+    if(bridge.exitCode!==null)throw Error('Native transport exited');
+    await sleep(100);
+  }
+  if(!fs.existsSync(bridgeSocket))throw Error('Native transport did not start');
+  const call=async quality=>{
+    const {stdout}=await promisify(execFile)('python3',['-c',
+      'import json,sys; from server.lx_ipc import resolve_local; print(json.dumps(resolve_local("42",{"source":"wy","sourceID":"42","title":"Synthetic fixture","artist":"Studio","duration":1},path=sys.argv[1],quality=sys.argv[2])))',
+      bridgeSocket,quality],{cwd:fileURLToPath(new URL('..',import.meta.url))});
+    return JSON.parse(stdout);
+  };
+  const throughStudio=await call('flac');
+  if(throughStudio?.url!==base+'/fixture.mp3?n=3'||throughStudio.quality!=='128k'||throughStudio.track_id!=='42')throw Error('Studio transport or native quality fallback failed');
+  if(requests.length!==3||requests.some(r=>r.method!=='GET'||r.path!=='/metadata'||r.range!==null))throw Error('Unexpected media access');
   await remote.updateExtensionSettings(extId,{enabledScripts:[]});
   if((await getConfig()).enabledScripts?.length)throw Error('Native disable failed');
-  console.log('NATIVE_LX_FIXTURE_OK',JSON.stringify({resolves:2,metadataRequests:2,mediaRequests:0,persistent:true,nativeManagement:true}));
+  await sleep(1000);
+  if(await call('128k')!==null||requests.length!==3)throw Error('Disabled source was still called');
+  console.log('NATIVE_LX_FIXTURE_OK',JSON.stringify({resolves:3,metadataRequests:3,mediaRequests:0,persistent:true,nativeManagement:true,studioTransport:true}));
 }finally{
   clearTimeout(timer);
+  if(bridge)bridge.kill();
   try{
     if(installed&&remote&&socket.readyState===WebSocket.OPEN){
       await remote.updateExtensionSettings(extId,{enabledScripts:[]});

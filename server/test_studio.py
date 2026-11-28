@@ -199,7 +199,9 @@ class StudioTest(unittest.TestCase):
                 self.assertEqual(self.client.get("/api/v1/playback/kg/999",params={"title":"Fixture","track_hash":"real-hash"}).status_code,200)
                 self.assertEqual(backend.call_args.args[3]["hash"],"real-hash")
             self.assertEqual(self.client.get("/api/v1/playback/tx/123?quality=bogus").status_code,422)
-            self.assertEqual(self.client.get("/api/v1/playback/tx/123?quality=flac").status_code,404)
+            fallback=self.client.get("/api/v1/playback/tx/123?quality=flac")
+            self.assertEqual(fallback.status_code,200)
+            self.assertEqual(fallback.json()["quality"],"128k")
         with patch("server.app.resolve_configured_track",return_value=Result(Status.DENIED)):
             self.assertEqual(self.client.get("/api/v1/playback/kg/123").status_code,404)
 

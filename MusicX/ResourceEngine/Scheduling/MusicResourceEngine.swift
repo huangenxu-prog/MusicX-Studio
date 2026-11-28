@@ -346,7 +346,7 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
               !host.hasSuffix(".local"), !host.hasSuffix(".internal"), !host.hasSuffix(".localhost"),
               host.range(of: "^[0-9.]+$", options: .regularExpression) == nil
         else { return nil }
-        guard reply.quality == quality.rawValue else { return nil }
+        guard let actualQuality = reply.quality, MusicQuality(rawValue: actualQuality) != nil else { return nil }
         return ResolvedMusicResource(url: reply.url, providerID: identifier, providerName: displayName)
     }
 }

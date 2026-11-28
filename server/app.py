@@ -228,7 +228,7 @@ def playback(song_id: str, title: str = "", artist: str = "", album: str = "", a
                         item[key] = value
             if item:
                 result = resolve_local(song_id,item,path=os.environ.get("STUDIO_LX_SOCKET","/run/musicxstudio-lx/resolve.sock"),quality=quality)
-                if result and result.get("quality") != quality:
+                if result and not valid_result(Result(Status.OK,result.get("url"),result.get("quality"),result.get("expires_in",0))):
                     result = None
         else:
             result = resolver.resolve(song_id)
@@ -242,7 +242,7 @@ def playback(song_id: str, title: str = "", artist: str = "", album: str = "", a
 # Unified direct-CDN contract for other platforms. Legacy NetEase route above
 # keeps the public endpoint and delegates playback resolution to LX.
 from .studio_playback import resolve_configured_track, lookup_track, client_track, QUALITIES
-from .engine_contract import Status, valid_result
+from .engine_contract import Result, Status, valid_result
 
 @app.get("/api/v1/playback/{platform}/{song_id}")
 def platform_playback(platform: str, song_id: str, quality: str = "128k", title: str = "", artist: str = "", album: str = "", album_id: str = "", duration: float = 0, song_number: int = 0, media_mid: str = "", album_mid: str = "", track_hash: str = ""):
@@ -267,7 +267,7 @@ def platform_playback(platform: str, song_id: str, quality: str = "128k", title:
         raise HTTPException(503,"歌曲信息暂不可用",headers={"Retry-After":"5"})
     if result.status in (Status.ERROR,Status.TIMEOUT):
         raise HTTPException(503,"解析暂不可用",headers={"Retry-After":"5"})
-    if result.status != Status.OK or result.quality != quality or not valid_result(result):
+    if result.status != Status.OK or not valid_result(result):
         raise HTTPException(404,"当前没有授权播放地址")
     return Response(cat.dump(dict(url=result.url,track_id=song_id,resolved_source=platform,
         quality=result.quality,expires_in=result.expires_in,provider="studio-lx")),

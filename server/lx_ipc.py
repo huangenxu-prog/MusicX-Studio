@@ -14,7 +14,11 @@ def resolve_local(song_id, info=None, path="/run/musicxstudio-lx/resolve.sock", 
     try:
         payload={"track_id":song_id}
         payload.update(platform=platform,quality=quality)
-        if info is not None:payload["music_info"]=info
+        if info is not None:
+            # Existing catalog-to-Any Listen adapter. The official extension
+            # owns conversion from this structure to its LX script parameters.
+            from .lx_catalog_metadata import to_anylisten
+            payload["music_info"]=to_anylisten(platform,song_id,info)
         raw=json.dumps(payload,ensure_ascii=False).encode()+b"\n"
         if len(raw)>8192:return None
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:

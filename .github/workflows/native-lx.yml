@@ -6,6 +6,8 @@ on:
       - 'lx-engine/prepare_native_extension.py'
       - 'lx-engine/build_native_extension.sh'
       - 'server/probe_native_lx_fixture.mjs'
+      - 'server/lx_native_worker.mjs'
+      - 'server/lx_ipc.py'
       - '.github/workflows/native-lx.yml'
   workflow_dispatch:
 permissions:
@@ -31,6 +33,7 @@ jobs:
           export PUB_KEY="$(sed '/^-----/d' "$RUNNER_TEMP/lx-test-pub.pem" | tr -d '\n')"
           bash lx-engine/build_native_extension.sh "$RUNNER_TEMP/native-lx"
           node --check server/probe_native_lx_fixture.mjs
+          node --check server/lx_native_worker.mjs
       - name: Exercise native runtime with a synthetic source
         run: |
           set -Eeuo pipefail

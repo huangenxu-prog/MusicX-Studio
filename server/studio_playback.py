@@ -17,8 +17,7 @@ def resolve_configured_track(platform,original,quality,item=None):
     metadata={k:item[k] for k in fields if k in item}
     reply=resolve_local(original,metadata,path=path,platform=platform,quality=quality)
     if not reply:return Result(Status.NO_MATCH)
-    if reply.get("quality")!=quality:return Result(Status.NO_MATCH)
-    result=Result(Status.OK,reply.get("url"),quality,reply.get("expires_in",0))
+    result=Result(Status.OK,reply.get("url"),reply.get("quality"),reply.get("expires_in",0))
     return result if valid_result(result) else Result(Status.ERROR)
 
 
