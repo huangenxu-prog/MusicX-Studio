@@ -221,6 +221,31 @@ class StudioTest(unittest.TestCase):
         with self.assertRaises(PermissionError):
             PrivateSourceStore(directory)
 
+    def test_lx_private_script_retention(self):
+        import json
+        import hashlib
+        from .lx_store import PrivateSourceStore
+        directory=Path(self.tmp.name)/"lx-script"
+        script="/* synthetic fixture only */"
+        raw=json.dumps({"imported":[{"name":"Fixture","script":script,"platforms":["wy"],"approved":True}]}).encode()
+        store=PrivateSourceStore(directory)
+        digest=hashlib.sha256(script.encode()).hexdigest()
+        store.import_inventory(raw)
+        self.assertFalse(store.has_script(digest))
+        first=store.import_inventory(raw,retain_scripts=True)
+        self.assertTrue(PrivateSourceStore(directory).has_script(digest))
+        self.assertEqual(store.import_inventory(raw,retain_scripts=True),first)
+        self.assertNotIn(script,json.dumps(first))
+        self.assertFalse(first["imported"][0]["enabled"])
+        self.assertFalse(store.has_script("missing"))
+        db=store._connect()
+        try:
+            with db:
+                db.execute("UPDATE script SET body=? WHERE fingerprint=?",(b"corrupt fixture",digest))
+        finally:
+            db.close()
+        self.assertFalse(store.has_script(digest))
+
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"
         backup(self.db,directory)
