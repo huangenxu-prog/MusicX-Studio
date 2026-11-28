@@ -199,6 +199,28 @@ class StudioTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect_backup(b'{"imported":[],"bundledPlatforms":{"unknown":[]}}')
 
+    def test_lx_private_inventory_store(self):
+        import json
+        import stat
+        from .lx_store import PrivateSourceStore
+        directory=Path(self.tmp.name)/"private-lx"
+        raw=json.dumps({"imported":[{"name":"Fixture","script":"/* synthetic fixture */","platforms":["wy"],"approved":True}],
+                        "bundledPlatforms":{"builtin-fish":["kw"]}}).encode()
+        store=PrivateSourceStore(directory)
+        first=store.import_inventory(raw)
+        self.assertEqual(len(first["imported"]),1)
+        self.assertFalse(first["imported"][0]["enabled"])
+        self.assertEqual(PrivateSourceStore(directory).import_inventory(raw),first)
+        self.assertEqual(stat.S_IMODE(directory.stat().st_mode),0o700)
+        self.assertEqual(stat.S_IMODE(store.path.stat().st_mode),0o600)
+        self.assertNotIn(b"synthetic fixture",store.path.read_bytes())
+        with self.assertRaises(ValueError):
+            store.import_inventory(b'{"imported":[{"name":"bad","script":""}]}')
+        self.assertEqual(store.list_inventory(),first)
+        directory.chmod(0o755)
+        with self.assertRaises(PermissionError):
+            PrivateSourceStore(directory)
+
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"
         backup(self.db,directory)
