@@ -1,0 +1,31 @@
+name: Studio LX compatibility
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lx-engine/**'
+      - '.github/workflows/lx-engine.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: any-listen/any-listen-extension-lx-api-source-loader
+          ref: 1d88ccad40e823e52e9255953a87939b9e0d4af3
+          path: .lx-upstream
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install fixture bundler
+        run: npm install --prefix "$RUNNER_TEMP/lx-tools" --ignore-scripts --no-audit --no-fund esbuild@0.25.5
+      - name: Exercise original upstream preload with offline fixture
+        run: node lx-engine/tests/smoke.mjs .lx-upstream "$RUNNER_TEMP/lx-tools/node_modules/.bin/esbuild"
