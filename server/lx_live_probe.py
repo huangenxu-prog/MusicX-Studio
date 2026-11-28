@@ -143,8 +143,16 @@ def main():
         raise SystemExit("Node executable not found")
     with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True) as conn:
         rows=conn.execute("SELECT source.metadata,script.body FROM source JOIN script USING(fingerprint)").fetchall()
+    if os.environ.get("STUDIO_LX_PROBE_BUILTINS")=="1":
+        bundled=json.loads((root/"MusicX/Resources/BundledLXSources.json").read_text(encoding="utf-8"))
+        for entry in bundled:
+            body=entry["contents"].encode("utf-8")
+            meta={"name":entry["name"],"fingerprint":entry["sha256"],"id":entry["id"]}
+            rows.append((json.dumps(meta),body))
     for raw,body in rows:
         meta=json.loads(raw)
+        if os.environ.get("STUDIO_LX_PROBE_BUILTINS_ONLY")=="1" and not meta.get("id","").startswith("builtin-"):
+            continue
         name=meta["name"]
         if match not in name:continue
         if hashlib.sha256(body).hexdigest()!=meta["fingerprint"]:
