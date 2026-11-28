@@ -19,7 +19,7 @@ class PinnedHTTP(http.client.HTTPConnection):
     def connect(self):
         self.sock=socket.create_connection((self.address,80),self.timeout)
 
-def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=PinnedHTTPS, allow_http=False):
+def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=PinnedHTTPS, allow_http=False, timeout_cap=5):
     from .lx_network_policy import authorize
     url=opts["url"]
     method=str(opts.get("method") or "GET").upper()
@@ -63,7 +63,7 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
         headers.setdefault("content-type","application/json")
     if body is not None and (method!="POST" or len(body)>65536):
         raise RejectedResponse("invalid request body")
-    timeout=min(5,max(.1,float(opts.get("timeout") or 5000)/1000))
+    timeout=min(timeout_cap,max(1,float(opts.get("timeout") or timeout_cap*1000)/1000))
     conn=(PinnedHTTP if plain else connection)(u.hostname,addresses[0],timeout)
     try:
         conn.request(method,(u.path or "/")+("?" + u.query if u.query else ""),body=body,headers=headers)
