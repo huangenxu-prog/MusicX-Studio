@@ -1,11 +1,12 @@
 """Local LX playback worker. Native-authorized NetEase tracks only for initial rollout."""
 import hashlib,json,os,pathlib,pwd,shutil,socketserver,sqlite3,subprocess,tempfile,threading,socket,sys,grp
-from urllib.parse import urlsplit
-from .lx_live_probe import Broker
+from urllib.parse import urlsplit, urlunsplit
+from .lx_live_probe import Broker, music_info
+from .lx_dispatch import eligible_sources, first_verified
 from .playback import authorized_url, verify_https
 from .playback_probe import native_request
 
-def resolve_one(db,bundle,track_id,fingerprint):
+def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16):
     root=pathlib.Path(__file__).resolve().parent.parent
     user=pwd.getpwnam("nobody")
     node=shutil.which("node")
@@ -18,6 +19,7 @@ def resolve_one(db,bundle,track_id,fingerprint):
     if not row:return None
     raw,body=row
     name=json.loads(raw)["name"]
+    info=music_info(track_id)
     if hashlib.sha256(body).hexdigest()!=fingerprint:return None
     with tempfile.TemporaryDirectory(prefix="studio-live-") as tmp:
         work=pathlib.Path(tmp)
@@ -35,8 +37,8 @@ def resolve_one(db,bundle,track_id,fingerprint):
             thread.start()
             try:
                 proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
-                    input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":{"songmid":track_id,"id":track_id,"musicId":track_id},"returnURL":True}),
-                    text=True,capture_output=True,timeout=16,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
+                    input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":info,"returnURL":True,"compatibilityProbe":True}),
+                    text=True,capture_output=True,timeout=timeout,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                 result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
             except subprocess.TimeoutExpired:
                 result={"status":"timeout"}
@@ -51,8 +53,9 @@ def resolve_one(db,bundle,track_id,fingerprint):
     url=result.get("url")
     if not isinstance(url,str):return None
     u=urlsplit(url)
-    if u.scheme!="https" or u.username or u.password or u.port not in (None,443) or not (u.hostname or "").endswith((".music.126.net",".music.163.com")):return None
-    return {"url":url,"resolved_source":"wy","track_id":track_id,"provider":"studio-lx","bitrate":128000,"expires_in":30}
+    if u.scheme not in ("http","https") or u.username or u.password or u.port not in (None,80 if u.scheme=="http" else 443) or not (u.hostname or "").endswith((".music.126.net",".music.163.com")):return None
+    url=urlunsplit(("https",u.hostname,u.path,u.query,""))
+    return {"url":url,"resolved_source":"wy","track_id":track_id,"provider":"studio-lx","source_name":name,"bitrate":128000,"expires_in":30}
 
 class LocalHandler(socketserver.StreamRequestHandler):
     def handle(self):
@@ -64,8 +67,13 @@ class LocalHandler(socketserver.StreamRequestHandler):
             if not isinstance(song,str) or not song.isascii() or not song.isdecimal() or not 1<=len(song)<=19:raise ValueError()
             # Do not treat an entitlement denial as a reason to try another provider.
             if authorized_url(native_request(song),song):
-                result=resolve_one(self.server.db,self.server.bundle,song,self.server.fingerprint)
-                if result and not verify_https(result):result=None
+                fingerprints=getattr(self.server,"fingerprints",())
+                if fingerprints:
+                    sources=eligible_sources(self.server.db,fingerprints,"wy")
+                    result=first_verified(sources,lambda fp: resolve_one(self.server.db,self.server.bundle,song,fp,timeout=9),verify_https)
+                else:
+                    result=resolve_one(self.server.db,self.server.bundle,song,self.server.fingerprint)
+                    if result and not verify_https(result):result=None
         except Exception:
             result=None
         try:self.wfile.write(json.dumps(result).encode()+b"\n")
@@ -73,13 +81,15 @@ class LocalHandler(socketserver.StreamRequestHandler):
 
 def main():
     db,bundle,sock,fingerprint=sys.argv[1:5]
-    if os.geteuid()!=0 or len(fingerprint)!=64 or any(c not in "0123456789abcdef" for c in fingerprint):raise SystemExit("Invalid worker configuration")
+    fingerprints=tuple(dict.fromkeys(fingerprint.split(",")))
+    if os.geteuid()!=0 or not 1<=len(fingerprints)<=6 or any(len(fp)!=64 or any(c not in "0123456789abcdef" for c in fp) for fp in fingerprints):raise SystemExit("Invalid worker configuration")
     p=pathlib.Path(sock)
     if p.exists():p.unlink()
     with socketserver.UnixStreamServer(sock,LocalHandler) as server:
         server.db=db
         server.bundle=pathlib.Path(bundle)
-        server.fingerprint=fingerprint
+        server.fingerprint=fingerprints[0]
+        server.fingerprints=fingerprints if len(fingerprints)>1 else ()
         os.chown(sock,0,grp.getgrnam("musicxstudio").gr_gid)
         os.chmod(sock,0o660)
         server.serve_forever()
