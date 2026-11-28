@@ -217,7 +217,12 @@ def playback(song_id: str):
     if not known:
         raise HTTPException(404,"歌曲未收录")
     try:
-        result = resolver.resolve(song_id)
+        result = None
+        if os.environ.get("STUDIO_LX_PLAYBACK") == "1":
+            from .lx_local_worker import resolve_local
+            result = resolve_local(song_id)
+        if not result:
+            result = resolver.resolve(song_id)
     except (OSError, ValueError, TypeError, AttributeError):
         raise HTTPException(503,"解析暂不可用",headers={"Retry-After":"5"})
     if not result:
