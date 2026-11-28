@@ -1,0 +1,177 @@
+from contextlib import contextmanager
+from hashlib import scrypt
+from hmac import compare_digest
+import json
+import os
+from pathlib import Path
+import secrets
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel, Field
+
+from . import catalog as cat
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+basic = HTTPBasic()
+files = Path(__file__).parent
+
+
+@contextmanager
+def database(write=False):
+    db=cat.connect()
+    try:
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        yield db
+        db.commit()
+    finally:
+        db.close()
+
+
+def admin(req:Request, cred:HTTPBasicCredentials=Depends(basic)):
+    try:
+        salt,hashed=os.environ["STUDIO_AUTH"].split(".")
+        got=scrypt(cred.password.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1).hex()
+    except (KeyError,ValueError):
+        raise HTTPException(503,"管理认证尚未配置")
+    if not compare_digest(got,hashed) or cred.username!="admin":
+        raise HTTPException(401,"认证失败",headers={"WWW-Authenticate":'Basic realm="MusicX Studio"'})
+    if req.method=="POST" and req.headers.get("x-studio-request")!="1":
+        raise HTTPException(403,"请求校验失败")
+
+
+@app.middleware("http")
+async def headers(req,call):
+    res=await call(req)
+    res.headers["X-Content-Type-Options"]="nosniff"
+    res.headers["Referrer-Policy"]="no-referrer"
+    if req.url.path.startswith("/admin"):
+        res.headers["Cache-Control"]="no-store"
+        res.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    return res
+
+
+@app.get("/api/v1/home")
+def home(req:Request):
+    with database() as db:
+        row=db.execute("SELECT id,body FROM release ORDER BY id DESC LIMIT 1").fetchone()
+    if not row:
+        raise HTTPException(503,"尚无已发布内容")
+    etag=f'"studio-{row[0]}"'
+    headers={"ETag":etag,"Cache-Control":"no-cache"}
+    if req.headers.get("if-none-match")==etag:
+        return Response(status_code=304,headers=headers)
+    return Response('{"schema":1,"revision":'+str(row[0])+',"sections":'+row[1]+'}',media_type="application/json",headers=headers)
+
+
+@app.get("/admin",dependencies=[Depends(admin)])
+def editor():
+    return FileResponse(files/"admin.html")
+
+
+@app.get("/admin/ui.js",dependencies=[Depends(admin)])
+def script():
+    return FileResponse(files/"admin.js",media_type="application/javascript")
+
+
+@app.get("/admin/state",dependencies=[Depends(admin)])
+def state():
+    with database() as db:
+        return dict(sections=cat.configs(db,"draft"),types={k:v[0] for k,v in cat.TYPES.items()},
+                    versions=[dict(r) for r in db.execute("SELECT id,created FROM release ORDER BY id DESC LIMIT 32")],
+                    health=[dict(r) for r in db.execute("SELECT * FROM health ORDER BY platform,feed")])
+
+
+def section(db,key):
+    row=db.execute("SELECT draft FROM section WHERE id=?",(key,)).fetchone()
+    if not row:
+        raise HTTPException(404,"栏目不存在")
+    return json.loads(row[0])
+
+
+@app.get("/admin/pool/{key}",dependencies=[Depends(admin)])
+def candidates(key:str):
+    with database() as db:
+        c=section(db,key)
+        ids=dict.fromkeys([x["id"] for x in c["choices"]]+list(cat.pool(db,c)))
+        result=[]
+        for rid in ids:
+            item=cat.materialize(db,rid,c["platforms"] or cat.PLATFORMS)
+            if item:
+                result.append({k:item.get(k) for k in ["id","title","artist","kind","source"]})
+        return result
+
+
+class Choice(BaseModel):
+    id:str=Field(pattern=r"^[a-f0-9]{32}$")
+    state:Literal["select","pin","lock","exclude"]
+
+
+class Draft(BaseModel):
+    name:str=Field(min_length=1,max_length=64)
+    position:int=Field(ge=0,le=999)
+    count:int=Field(ge=1,le=50)
+    hours:int=Field(ge=1,le=720)
+    platforms:list[Literal["wy","tx","kw","kg"]]=Field(max_length=4)
+    mode:Literal["auto","mixed","manual"]
+    enabled:bool
+    choices:list[Choice]=Field(max_length=2000)
+
+
+@app.post("/admin/save/{key}",dependencies=[Depends(admin)])
+def save(key:str,draft:Draft):
+    with database(True) as db:
+        c=section(db,key)
+        data=draft.model_dump()
+        ids=[x["id"] for x in data["choices"]]
+        if len(ids)!=len(set(ids)) or not data["name"].strip():
+            raise HTTPException(422,"重复选择或空名称")
+        for rid in ids:
+            if not db.execute("SELECT 1 FROM resource WHERE id=? AND kind=?",(rid,cat.TYPES[c["type"]][2])).fetchone():
+                raise HTTPException(422,"资源类型不符")
+        protected=sum(x["state"] in ("pin","lock") for x in data["choices"])
+        if protected>data["count"]:
+            raise HTTPException(422,"展示数量小于置顶和锁定条数")
+        c.update(data)
+        db.execute("UPDATE section SET draft=? WHERE id=?",(cat.dump(c),key))
+    return True
+
+
+@app.post("/admin/add/{kind}",dependencies=[Depends(admin)])
+def create(kind:str):
+    if kind not in cat.TYPES:
+        raise HTTPException(422,"未知类型")
+    with database(True) as db:
+        count=db.execute("SELECT count(*) FROM section").fetchone()[0]
+        if count>=32:
+            raise HTTPException(422,"栏目已满")
+        c=cat.defaults(kind,count)
+        c["id"]=uuid4().hex
+        db.execute("INSERT INTO section(id,draft) VALUES(?,?)",(c["id"],cat.dump(c)))
+    return c["id"]
+
+
+@app.get("/admin/preview",dependencies=[Depends(admin)])
+def preview():
+    with database() as db:
+        return cat.snapshot(db,cat.configs(db,"draft"))
+
+
+@app.post("/admin/publish",dependencies=[Depends(admin)])
+def publish():
+    with database(True) as db:
+        cat.release(db,manual=True)
+    return True
+
+
+@app.post("/admin/rollback/{rid}",dependencies=[Depends(admin)])
+def revert(rid:int):
+    with database(True) as db:
+        try:
+            cat.rollback(db,rid)
+        except ValueError:
+            raise HTTPException(404,"找不到版本")
+    return True
