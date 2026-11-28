@@ -41,7 +41,7 @@ def sources():
         result.append((dict(meta,fingerprint=fp),body,enabled))
     return result
 
-def select_sample(catalog,cache,platform,requested=None):
+def select_sample(catalog,cache,platform,requested=None,title=None,artist=None):
     rows=catalog.execute("SELECT original,payload FROM variant WHERE platform=? AND kind='song' ORDER BY original",(platform,))
     candidates=[]
     for original,payload in rows:
@@ -49,6 +49,10 @@ def select_sample(catalog,cache,platform,requested=None):
         if requested is not None and original!=requested:
             continue
         item=json.loads(payload)
+        if title and str(item.get("title") or "").strip()!=title:
+            continue
+        if artist and artist not in str(item.get("artist") or ""):
+            continue
         info,hit=enrich(platform,original,item,cache)
         if platform=="tx" and not (info.get("songId") and info.get("strMediaMid")):
             continue
@@ -80,16 +84,20 @@ def select_sample(catalog,cache,platform,requested=None):
     candidates.sort(key=lambda x:("128k" not in x[1]["types"],x[0]))
     return (candidates[0][0],candidates[0][1]) if candidates else None
 
-def run(platforms, ids, source_filters=()):
+def run(platforms, ids, source_filters=(), wy_title=None, wy_artist=None):
     configured=sources()
     totals=Counter()
     with closing(read_only(CATALOG)) as catalog, closing(read_only(CACHE)) as cache:
         for platform in platforms:
             group=[(meta,body) for meta,body,enabled in configured if platform in enabled
                    and (not source_filters or any(meta["name"].startswith(prefix) for prefix in source_filters))]
-            sample=select_sample(catalog,cache,platform,ids.get(platform))
+            sample=select_sample(catalog,cache,platform,ids.get(platform),
+                                 title=wy_title if platform=="wy" else None,
+                                 artist=wy_artist if platform=="wy" else None)
             print(json.dumps({"platform":platform,"enabled_sources":len(group),
-                              "sample":sample[0] if sample else None},ensure_ascii=False),flush=True)
+                              "sample":sample[0] if sample else None,
+                              "title":sample[1].get("name") if sample else None,
+                              "artist":sample[1].get("singer") if sample else None},ensure_ascii=False),flush=True)
             for meta,body in group:
                 if not sample:
                     result={"status":"no_test_sample"}
@@ -117,6 +125,8 @@ def self_test():
         assert select_sample(cat,cache,"tx")[0]=="a"
         assert select_sample(cat,cache,"tx","a")[0]=="a"
         assert select_sample(cat,cache,"tx","not-present") is None
+        assert select_sample(cat,cache,"tx",title="test",artist="artist")[0]=="a"
+        assert select_sample(cat,cache,"tx",title="other") is None
     print("ACCEPTANCE_SELF_TEST_OK")
 
 if __name__=="__main__":
@@ -124,6 +134,8 @@ if __name__=="__main__":
     parser.add_argument("--platform",choices=PLATFORMS,action="append")
     parser.add_argument("--source",action="append",default=[],help="Retest only named source prefixes")
     parser.add_argument("--wy")
+    parser.add_argument("--wy-title",help="Exact NetEase catalog title")
+    parser.add_argument("--wy-artist",help="NetEase catalog artist filter")
     parser.add_argument("--tx")
     parser.add_argument("--kw")
     parser.add_argument("--kg")
@@ -132,4 +144,4 @@ if __name__=="__main__":
     if args.self_test:
         self_test()
     else:
-        run(tuple(dict.fromkeys(args.platform or PLATFORMS)),{p:getattr(args,p) for p in PLATFORMS},args.source)
+        run(tuple(dict.fromkeys(args.platform or PLATFORMS)),{p:getattr(args,p) for p in PLATFORMS},args.source,args.wy_title,args.wy_artist)

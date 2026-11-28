@@ -138,7 +138,7 @@ def resolve_script(body, meta, info, platform, quality="128k", *, bundle=None):
             file.chmod(0o600)
             os.chown(file,user.pw_uid,user.pw_gid)
         sock=work/"broker.sock"
-        with Broker(sock,timeout_cap=8,upstream_compare=True) as broker:
+        with Broker(sock,allow_http=platform=="kw",timeout_cap=8,upstream_compare=True) as broker:
             sock.chmod(0o600)
             os.chown(sock,user.pw_uid,user.pw_gid)
             thread=threading.Thread(target=broker.serve_forever,daemon=True)
