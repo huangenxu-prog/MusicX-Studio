@@ -72,9 +72,13 @@ def select_sample(catalog,cache,platform,requested=None,title=None,artist=None):
                 continue
             try:
                 data=native_request(original)
-                if authorized_url(data,original) and not any(
-                    str(row.get("id"))==original and (row.get("freeTrialPrivilege") or {}).get("resConsumable") is False
-                    for row in data.get("data",[])):
+                # The freeTrialPrivilege object describes trial eligibility, not
+                # whether an already returned full standard-quality URL is usable.
+                # Keep the existing native full-track authorization and reject
+                # trial-only results, explicit denial reasons and higher bitrates.
+                row=next((r for r in data.get("data",[]) if str(r.get("id"))==original),{})
+                if (authorized_url(data,original) and row.get("br")==128000
+                        and not (row.get("freeTrialPrivilege") or {}).get("cannotListenReason")):
                     return original,info
             except (OSError,ValueError,TypeError,AttributeError):
                 continue
