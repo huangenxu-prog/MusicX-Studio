@@ -126,7 +126,7 @@ def main():
                 thread.start()
                 try:
                     proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
-                        input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":info}),
+                        input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":info,"compatibilityProbe":True}),
                         text=True,capture_output=True,timeout=26,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                     result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
                 except subprocess.TimeoutExpired:
