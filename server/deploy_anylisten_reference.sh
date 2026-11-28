@@ -67,6 +67,7 @@ StandardError=inherit
 [Install]
 WantedBy=multi-user.target
 EOF
+install -m 0600 -o "$ACCOUNT" -g "$ACCOUNT" /dev/null "$DATA/startup.log"
 systemctl daemon-reload
 systemctl restart "$SERVICE"
 for i in $(seq 1 90); do
@@ -82,5 +83,12 @@ curl --max-time 3 -fsS -o /dev/null "http://127.0.0.1:$PORT/"
 echo "Production service status:"
 systemctl is-active musicxstudio musicxstudio-lx
 echo "Reference configuration: $DATA/config.cjs (private)"
-echo "Official LX extension: https://github.com/any-listen/any-listen-extension-lx-api-source-loader/releases/download/v0.1.7/lx-api-source-loader_v0.1.7.alix"
+EXT="$BASE/lx-api-source-loader_v0.1.7.alix"
+if [ ! -f "$EXT" ]; then
+    curl -fL --retry 2 --connect-timeout 15 --max-time 90 -o "$EXT.tmp" "https://github.com/any-listen/any-listen-extension-lx-api-source-loader/releases/download/v0.1.7/lx-api-source-loader_v0.1.7.alix"
+    echo "c4bd2f58a63e8774ed329e1bec75cae45bbc3ac37dede40d73cece66dd862377  $EXT.tmp" | sha256sum -c -
+    mv "$EXT.tmp" "$EXT"
+fi
+echo "c4bd2f58a63e8774ed329e1bec75cae45bbc3ac37dede40d73cece66dd862377  $EXT" | sha256sum -c -
+echo "Official LX extension downloaded and verified: $EXT (not yet installed)"
 echo "Reference instance does not expose a public listener; no production deployment or music transfer performed."
