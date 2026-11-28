@@ -1,7 +1,9 @@
 // Probe only source initialization in the isolated official reference service.
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const extId='lx-api-source-loader';
@@ -53,6 +55,30 @@ try{
   }):imported;
   const matrix=[];
   const platforms=['wy','tx','kw','kg'];
+  const inventory=JSON.parse(execFileSync('python3',['-c',
+    'import sqlite3,json,base64; c=sqlite3.connect("file:/var/lib/musicxstudio/lx-private/inventory.db?mode=ro",uri=True); print(json.dumps({"imported":[[f,json.loads(m),base64.b64encode(b).decode()] for f,m,b in c.execute("SELECT source.fingerprint,source.metadata,script.body FROM source JOIN script USING(fingerprint)")],"preferences":[json.loads(m) for m, in c.execute("SELECT metadata FROM preference")]}))'
+  ],{maxBuffer:12*1024*1024}));
+  const hash=(type,value)=>createHash(type).update(value).digest('hex');
+  const toggles=new Map();
+  function record(script,meta){
+    if(!Array.isArray(meta.requested_platforms))throw Error('Missing saved platform preferences');
+    const id=hash('md5',script.trim());
+    if(toggles.has(id))throw Error('Duplicate source configuration');
+    toggles.set(id,meta.requested_enabled===false?[]:platforms.filter(p=>meta.requested_platforms.includes(p)));
+  }
+  for(const [fingerprint,meta,encoded] of inventory.imported){
+    const bytes=Buffer.from(encoded,'base64');
+    if(hash('sha256',bytes)!==fingerprint)throw Error('Inventory script hash mismatch');
+    record(bytes.toString('utf8'),meta);
+  }
+  const bundled=JSON.parse(fs.readFileSync(fileURLToPath(new URL('../MusicX/Resources/BundledLXSources.json',import.meta.url)),'utf8'));
+  for(const pref of inventory.preferences){
+    const item=bundled.find(s=>s.id===pref.id);
+    if(!item||hash('sha256',item.contents)!==item.sha256)throw Error('Bundled script identity mismatch');
+    record(item.contents,pref);
+  }
+  for(const source of sources)if(!toggles.has(source.id))throw Error('Missing exact source preferences: '+source.name);
+
   const getLogs=async()=>{
     const rows=await remote.getExtensionLastLogs(extId);
     const logs=rows.find(r=>r.id===extId)?.logs??'';
@@ -60,6 +86,8 @@ try{
   };
   await rpc.remote.inited();
   for(const source of sources){
+    const requested=toggles.get(source.id);
+    if(!requested.length){matrix.push({name:source.name,id:source.id,initialization:'DISABLED',requested,platforms:{}});continue;}
     const old=await getLogs();
     const oldSet=new Set(old);
     changed=true;
@@ -79,15 +107,15 @@ try{
       if(relevant.some(l=>l.includes('Init failed:'))){status='INIT_FAILED';break;}
     }
     const declared=Object.fromEntries(capabilities.split('; ').filter(Boolean).map(v=>v.split(':')));
-    const cells=Object.fromEntries(platforms.map(p=>[p,status!=='INIT_OK'?status:
+    const cells=Object.fromEntries(requested.map(p=>[p,status!=='INIT_OK'?status:
       declared[p]?{status:'declared',qualities:declared[p].split('|')}:capabilities?'not_declared':'capabilities_unknown']));
-    matrix.push({name:source.name,id:source.id,initialization:status,platforms:cells});
+    matrix.push({name:source.name,id:source.id,initialization:status,requested,platforms:cells});
     console.log(JSON.stringify(matrix.at(-1)));
     await remote.updateExtensionSettings(extId,{enabledScripts:[]});
     await sleep(1000);
   }
   console.log('SOURCE_PLATFORM_MATRIX '+JSON.stringify(matrix));
-  console.log('INITIALIZATION_SUMMARY '+JSON.stringify({tested:matrix.length,ok:matrix.filter(s=>s.initialization==='INIT_OK').length,declaredPairs:matrix.reduce((n,s)=>n+Object.values(s.platforms).filter(p=>p?.status==='declared').length,0),playbackVerified:0}));
+  console.log('INITIALIZATION_SUMMARY '+JSON.stringify({tested:matrix.length,ok:matrix.filter(s=>s.initialization==='INIT_OK').length,enabledPairs:matrix.reduce((n,s)=>n+s.requested.length,0),declaredPairs:matrix.reduce((n,s)=>n+Object.values(s.platforms).filter(p=>p?.status==='declared').length,0),playbackVerified:0}));
 }finally{
   clearTimeout(timer);
   try{

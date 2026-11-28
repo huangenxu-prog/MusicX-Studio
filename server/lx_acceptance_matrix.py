@@ -47,9 +47,14 @@ def run(matrix, providers):
     if len(matrix)!=9 or len({r["id"] for r in matrix})!=9:
         raise ValueError("expected nine distinct sources")
     totals={}
+    enabled_pairs=0
     for row in matrix:
         result={}
-        for platform in PLATFORMS:
+        requested=row["requested"]
+        if len(requested)!=len(set(requested)) or not set(requested).issubset(PLATFORMS) or set(row["platforms"])!=set(requested):
+            raise ValueError("invalid saved platform scope")
+        enabled_pairs+=len(requested)
+        for platform in requested:
             cell=row["platforms"][platform]
             if not isinstance(cell,dict) or cell.get("status")!="declared":
                 status=cell if isinstance(cell,str) else "not_declared"
@@ -79,7 +84,7 @@ def run(matrix, providers):
             result[platform]=status
             totals[status]=totals.get(status,0)+1
         print(json.dumps({"source":row["name"],"init":row["initialization"],"playback":result},ensure_ascii=False),flush=True)
-    print("ACCEPTANCE_SUMMARY "+json.dumps({"sources":9,"platform_cells":36,"statuses":totals,
+    print("ACCEPTANCE_SUMMARY "+json.dumps({"sources":9,"enabled_pairs":enabled_pairs,"statuses":totals,
           "device_playback_verified":0},ensure_ascii=False),flush=True)
 
 if __name__=="__main__":
