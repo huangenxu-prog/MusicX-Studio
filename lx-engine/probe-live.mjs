@@ -32,7 +32,7 @@ function metadataRequest(opts) {
 }
 const context=vm.createContext({
   studioMetadataRequest:metadataRequest,
-  setTimeout:(fn,ms,...args)=>{const id=++seq;timers.set(id,setTimeout(()=>{timers.delete(id);try{fn(...args)}catch{}},Math.min(5000,Math.max(0,Number(ms)||0))));return id;},
+  setTimeout:(fn,ms,...args)=>{const id=++seq;timers.set(id,setTimeout(()=>{timers.delete(id);try{fn(...args)}catch{}},Math.min(60000,Math.max(0,Number(ms)||0))));return id;},
   clearTimeout:id=>{clearTimeout(timers.get(id));timers.delete(id);}
 },{codeGeneration:{strings:false,wasm:false}});
 try {
@@ -41,7 +41,14 @@ try {
   const script=fs.readFileSync(scriptPath,'utf8');
   vm.runInContext(fs.readFileSync(bundlePath,'utf8'),context,{timeout:1500});
   const api=context.LXHarness;
-  await api.exposeObject.setupEnv({name:input.name||'Local source'},script);
+  // The original iOS host supplies the actual @version, not an empty string.
+  const version=script.match(/@version\s+([^\s*]+)/)?.[1]||'1';
+  const metadata={name:input.name||'Local source',version};
+  for(const key of ['author','description','homepage']){
+    const match=script.match(new RegExp('@'+key+'\\s+([^\\r\\n]+)'));
+    if(match)metadata[key]=match[1].replace(/\s*\*\/$/,'').trim();
+  }
+  await api.exposeObject.setupEnv(metadata,script);
   vm.runInContext(script,context,{timeout:1500});
   if(input.compatibilityProbe===true){
     const until=Date.now()+8000;
