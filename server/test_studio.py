@@ -180,6 +180,25 @@ class StudioTest(unittest.TestCase):
         self.assertEqual(wrong.resolve(track).status,Status.NO_MATCH)
         self.assertEqual(wrong.report()[0]["statuses"],{"error":1})
 
+    def test_lx_inventory(self):
+        import json
+        from .lx_inventory import inspect_backup
+        row={"name":"Fixture","script":"/* test fixture */","approved":True,"platforms":["wy","wy","tx"]}
+        raw=json.dumps({"imported":[row,dict(row,name="Duplicate")],
+                        "bundledPlatforms":{"builtin-fish":["kw"],"builtin-xinghai":[]}}).encode()
+        inv=inspect_backup(raw)
+        self.assertEqual(len(inv.imported),1)
+        self.assertEqual(inv.duplicates,1)
+        self.assertEqual(inv.imported[0]["requested_platforms"],["tx","wy"])
+        self.assertFalse(inv.imported[0]["enabled"])
+        self.assertNotIn("script",inv.imported[0])
+        self.assertEqual(len(inv.builtin_preferences),2)
+        self.assertTrue(all(x["script_required"] for x in inv.builtin_preferences))
+        with self.assertRaises(ValueError):
+            inspect_backup(b'{"imported":[{"name":"x","script":""}]}')
+        with self.assertRaises(ValueError):
+            inspect_backup(b'{"imported":[],"bundledPlatforms":{"unknown":[]}}')
+
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"
         backup(self.db,directory)
