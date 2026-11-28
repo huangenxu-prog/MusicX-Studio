@@ -1,0 +1,126 @@
+"""One-shot live LX diagnostic for operator-authorized imported sources.
+
+The original JS executes unprivileged in a network namespace; only the
+metadata broker has internet access. Print status/host, never source secrets
+or signed playback URLs. Does not modify production settings or audio files.
+"""
+import hashlib
+import json
+import os
+import pathlib
+import pwd
+import shutil
+import socketserver
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+from .lx_request_adapter import request_lx
+from .lx_metadata_response import RejectedResponse
+
+class Broker(socketserver.ThreadingUnixStreamServer):
+    daemon_threads=True
+    block_on_close=False
+
+    def __init__(self,path):
+        self.remaining=24
+        self.lock=threading.Lock()
+        self.statuses={}
+        super().__init__(str(path),Handler)
+
+    def count(self,key):
+        with self.lock:
+            self.statuses[key]=self.statuses.get(key,0)+1
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.request.settimeout(6)
+        with self.server.lock:
+            allowed=self.server.remaining>0
+            if allowed:self.server.remaining-=1
+        result={"ok":False,"error":"request_limit"}
+        if allowed:
+            try:
+                line=self.rfile.readline(131073)
+                if len(line)>131072 or not line.endswith(b"\n"):
+                    raise ValueError("request length")
+                opts=json.loads(line)
+                if not isinstance(opts,dict):
+                    raise ValueError("request options")
+                value=request_lx(opts)
+                self.server.count("http_"+str(value["statusCode"]))
+                result={"ok":True,"result":value}
+            except RejectedResponse:
+                result={"ok":False,"error":"metadata_rejected"}
+            except TimeoutError:
+                result={"ok":False,"error":"network_timeout"}
+            except (OSError,ValueError,TypeError,KeyError,AttributeError):
+                result={"ok":False,"error":"request_failed"}
+            except Exception:
+                result={"ok":False,"error":"broker_error"}
+        if not result["ok"]:
+            self.server.count(result["error"])
+        try:
+            self.wfile.write(json.dumps(result,ensure_ascii=False).encode()+b"\n")
+        except OSError:
+            pass
+
+def main():
+    if os.geteuid()!=0:
+        raise SystemExit("Run as root to isolate the diagnostic worker")
+    if len(sys.argv) not in (4,5):
+        raise SystemExit("Usage: python3 -m server.lx_live_probe DATABASE BUNDLE NETEASE_ID [SOURCE_NAME_SUBSTRING]")
+    root=pathlib.Path(__file__).resolve().parent.parent
+    db=pathlib.Path(sys.argv[1]).resolve()
+    bundle=pathlib.Path(sys.argv[2]).resolve()
+    track_id=sys.argv[3]
+    if not track_id.isdecimal():
+        raise SystemExit("Expected a NetEase catalog ID")
+    match=sys.argv[4] if len(sys.argv)==5 else ""
+    user=pwd.getpwnam("nobody")
+    node=shutil.which("node")
+    runuser=shutil.which("runuser") or "/usr/sbin/runuser"
+    unshare=shutil.which("unshare") or "/usr/bin/unshare"
+    if not node:
+        raise SystemExit("Node executable not found")
+    with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True) as conn:
+        rows=conn.execute("SELECT source.metadata,script.body FROM source JOIN script USING(fingerprint)").fetchall()
+    for raw,body in rows:
+        meta=json.loads(raw)
+        name=meta["name"]
+        if match not in name:continue
+        if hashlib.sha256(body).hexdigest()!=meta["fingerprint"]:
+            print(json.dumps({"name":name,"status":"hash_mismatch"},ensure_ascii=False),flush=True)
+            continue
+        with tempfile.TemporaryDirectory(prefix="studio-live-") as tmp:
+            work=pathlib.Path(tmp)
+            work.chmod(0o711)
+            for filename,data in [("bundle.js",bundle.read_bytes()),("probe.mjs",(root/"lx-engine/probe-live.mjs").read_bytes()),("source.js",body)]:
+                p=work/filename
+                p.write_bytes(data)
+                p.chmod(0o600)
+                os.chown(p,user.pw_uid,user.pw_gid)
+            sock=work/"broker.sock"
+            with Broker(sock) as broker:
+                sock.chmod(0o600)
+                os.chown(sock,user.pw_uid,user.pw_gid)
+                thread=threading.Thread(target=broker.serve_forever,daemon=True)
+                thread.start()
+                try:
+                    proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
+                        input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":{"songmid":track_id,"id":track_id,"musicId":track_id}}),
+                        text=True,capture_output=True,timeout=16,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
+                    result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
+                except subprocess.TimeoutExpired:
+                    result={"status":"timeout"}
+                except (OSError,ValueError):
+                    result={"status":"worker_failed"}
+                finally:
+                    broker.shutdown()
+                with broker.lock:
+                    result["broker_statuses"]=dict(broker.statuses)
+            print(json.dumps({"name":name,**result},ensure_ascii=False),flush=True)
+
+if __name__=="__main__":
+    main()
