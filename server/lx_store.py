@@ -61,6 +61,25 @@ class PrivateSourceStore:
         finally:
             db.close()
 
+    def configure(self, fingerprint, *, requested_enabled, priority):
+        db = self._connect()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("SELECT metadata FROM source WHERE fingerprint=?",(fingerprint,)).fetchone()
+                if not row:
+                    raise KeyError("source not found")
+                meta=json.loads(row[0])
+                meta["requested_enabled"]=requested_enabled
+                meta["priority"]=priority
+                # Runtime activation is separate from administrator preference.
+                meta["enabled"]=False
+                db.execute("UPDATE source SET metadata=? WHERE fingerprint=?",
+                           (json.dumps(meta,ensure_ascii=False),fingerprint))
+            return meta
+        finally:
+            db.close()
+
     def list_inventory(self):
         db = self._connect()
         try:
