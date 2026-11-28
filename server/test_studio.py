@@ -246,6 +246,33 @@ class StudioTest(unittest.TestCase):
             db.close()
         self.assertFalse(store.has_script(digest))
 
+    def test_lx_network_policy(self):
+        from .lx_network_policy import Endpoint, authorize, public_addresses, allowed_response, MAX_RESPONSE_BYTES
+        endpoints=[Endpoint("metadata.example.com","/resolve",("GET","POST"))]
+        self.assertTrue(authorize("https://metadata.example.com/resolve?id=42","GET",endpoints))
+        self.assertTrue(authorize("https://metadata.example.com/resolve","POST",endpoints))
+        for url in ("http://metadata.example.com/resolve","https://metadata.example.com:444/resolve",
+                    "https://metadata.example.com.evil.example/resolve","https://metadata.example.com@evil.example/resolve",
+                    "https://metadata.example.com/other","https://metadata.example.com/%72esolve",
+                    "https://metadata.example.com/resolve#x","https://127.0.0.1/resolve",
+                    "https://169.254.169.254/resolve"):
+            self.assertFalse(authorize(url,"GET",endpoints))
+        self.assertFalse(authorize("https://metadata.example.com/resolve","DELETE",endpoints))
+        for host in ("127.0.0.1","cloud.internal","localhost","169.254.169.254"):
+            with self.assertRaises(ValueError):
+                Endpoint(host,"/resolve")
+        self.assertTrue(public_addresses(["1.1.1.1","2606:4700:4700::1111"]))
+        for addr in ("127.0.0.1","10.0.0.1","169.254.169.254","::1","::ffff:127.0.0.1","224.0.0.1","100.64.0.1"):
+            self.assertFalse(public_addresses(["1.1.1.1",addr]))
+        self.assertFalse(public_addresses([]))
+        self.assertTrue(allowed_response("GET",200,"application/json; charset=utf-8",100))
+        self.assertTrue(allowed_response("POST",200,"application/problem+json",None))
+        for status,mime,size in [(302,"application/json",100),(206,"application/json",2),
+                                 (200,"audio/mpeg",2),(200,"application/octet-stream",2),
+                                 (200,"application/json",MAX_RESPONSE_BYTES+1)]:
+            self.assertFalse(allowed_response("GET",status,mime,size))
+        self.assertTrue(allowed_response("HEAD",200,"audio/mpeg",1000000))
+
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"
         backup(self.db,directory)
