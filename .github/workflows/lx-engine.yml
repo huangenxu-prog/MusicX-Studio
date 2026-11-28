@@ -50,3 +50,32 @@ jobs:
           assert slow.resolve(Track("wy","42")).status == Status.TIMEOUT
           print("Python to upstream LX fixture: success, no-match, quality, error and timeout verified")
           PY
+      - name: Verify OS isolation with offline LX fixture
+        run: |
+          set -eu
+          work="$(mktemp -d)"
+          chmod 755 "$work"
+          install -m 644 lx-engine/tests/runner.mjs "$work/runner.mjs"
+          install -m 644 "$RUNNER_TEMP/lx-fixture.js" "$work/fixture.js"
+          docker pull node:22-bookworm-slim
+          isolate() {
+            timeout 20s docker run --rm -i --network none --read-only \
+              --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+              --memory 128m --memory-swap 128m --cpus 0.5 --pids-limit 32 \
+              --mount "type=bind,source=$work,target=/fixture,readonly" \
+              node:22-bookworm-slim "$@"
+          }
+          isolate node -e '
+            const a=require("node:assert/strict"), fs=require("node:fs"), os=require("node:os");
+            a.equal(process.getuid(),65534);
+            a.deepEqual(Object.keys(os.networkInterfaces()).filter(x=>x!=="lo"),[]);
+            a.throws(()=>fs.writeFileSync("/fixture/probe","x"));
+            a.throws(()=>fs.writeFileSync("/probe","x"));
+            const status=fs.readFileSync("/proc/self/status","utf8");
+            a.match(status,/CapEff:\s+0+\b/);
+            a.match(status,/NoNewPrivs:\s+1\b/);
+            console.log("Offline container isolation checks passed");
+          '
+          result="$(printf '%s' '{"platform":"wy","source_id":"42","quality":"128k"}' | isolate node /fixture/runner.mjs /fixture/fixture.js)"
+          python3 -c 'import json,sys; assert json.loads(sys.argv[1])=={"url":"https://audio.example.invalid/fixture.mp3","quality":"128k"}' "$result"
+          rm -rf "$work"
