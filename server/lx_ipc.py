@@ -10,9 +10,10 @@ def track_info(track_id,item):
                 hash=item.get("hash") or track_id,albumId=item.get("albumID") or "")
     return info
 
-def resolve_local(song_id, info=None, path="/run/musicxstudio-lx/resolve.sock"):
+def resolve_local(song_id, info=None, path="/run/musicxstudio-lx/resolve.sock", *, platform="wy", quality="128k"):
     try:
         payload={"track_id":song_id}
+        if platform!="wy":payload.update(platform=platform,quality=quality)
         if info is not None:payload["music_info"]=info
         raw=json.dumps(payload,ensure_ascii=False).encode()+b"\n"
         if len(raw)>8192:return None
@@ -22,5 +23,5 @@ def resolve_local(song_id, info=None, path="/run/musicxstudio-lx/resolve.sock"):
             s.sendall(raw)
             with s.makefile("rb") as f:
                 result=json.loads(f.readline(8193))
-            return result if isinstance(result,dict) and result.get("track_id")==song_id else None
+            return result if isinstance(result,dict) and result.get("track_id")==song_id and result.get("resolved_source")==platform else None
     except (OSError,ValueError,TypeError):return None

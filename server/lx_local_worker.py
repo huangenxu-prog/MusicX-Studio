@@ -1,5 +1,5 @@
 """Local LX playback worker. Native-authorized NetEase tracks only for initial rollout."""
-import hashlib,json,os,pathlib,pwd,shutil,socketserver,sqlite3,subprocess,tempfile,threading,socket,sys,grp
+import hashlib,json,os,pathlib,pwd,shutil,socketserver,sqlite3,subprocess,tempfile,threading,socket,sys,grp,re
 from urllib.parse import urlsplit, urlunsplit
 from time import monotonic
 import traceback
@@ -7,7 +7,8 @@ import traceback
 def event(stage, **fields):
     print(json.dumps({'lx_stage':stage,**fields},ensure_ascii=False),flush=True)
 
-from .lx_live_probe import Broker, music_info
+from .lx_live_probe import Broker, music_info, resolve_script, check_candidate
+from .engine_contract import Result, Status, valid_result
 from .lx_dispatch import eligible_sources, first_verified, bundled_sources
 from .playback import authorized_url, verify_https
 from .playback_probe import native_request
@@ -94,6 +95,51 @@ def logged_verify(result):
         event("head_check",ok=False,error=type(exc).__name__)
         return False
 
+def resolve_platform(db,bundle,platform,song,quality,fingerprints):
+    """Use the same isolated LX runtime as acceptance, with exact catalog identity."""
+    if platform not in ("tx","kw","kg") or quality!="128k" or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song):
+        return None
+    from .lx_metadata_integration import enrich, read_only
+    from .lx_metadata_collect import CATALOG, CACHE
+    from contextlib import closing
+    with closing(read_only(CATALOG)) as catalog:
+        item=catalog.execute("SELECT payload FROM variant WHERE platform=? AND kind='song' AND original=?",(platform,song)).fetchone()
+    if not item:return None
+    try:
+        with closing(read_only(CACHE)) as cache:
+            info,_=enrich(platform,song,json.loads(item[0]),cache)
+    except (OSError,sqlite3.Error):
+        info,_=enrich(platform,song,json.loads(item[0]),None)
+    if platform=="tx" and not (info.get("songId") and info.get("strMediaMid")):return None
+    if platform=="kg" and not info.get("hash"):return None
+    with closing(read_only(db)) as conn:
+        rows={fp:(json.loads(meta),body) for fp,meta,body in conn.execute(
+            "SELECT source.fingerprint,source.metadata,script.body FROM source JOIN script USING(fingerprint)")}
+    rows.update(bundled_sources(db))
+    sources=eligible_sources(db,fingerprints,platform)
+    def attempt(fp):
+        meta,body=rows[fp]
+        result=resolve_script(body,dict(meta,fingerprint=fp),info,platform,quality,bundle=bundle)
+        if result.get("status")!="candidate":
+            event("source_result",platform=platform,fingerprint=fp[:12],status=result.get("status"),failure=result.get("failure"))
+            return None
+        verified=check_candidate(result)
+        head=result.get("head_checks",{}).get("https",{})
+        # Generic binary MIME is a transport candidate, not verified audio.
+        # AVPlayer must confirm decoding; do not fetch audio in the server.
+        binary=(platform=="kw" and head.get("status") in (200,206)
+                and head.get("mime")=="application/octet-stream"
+                and head.get("bytes",0)>0 and head.get("accept_ranges") is True)
+        if not (verified or binary):return None
+        u=urlsplit(result["url"])
+        url=urlunsplit(("https",u.hostname,u.path,u.query,""))
+        if not valid_result(Result(Status.OK,url,quality,30)):return None
+        event("source_result",platform=platform,fingerprint=fp[:12],status="head_verified" if verified else "binary_candidate")
+        return dict(url=url,track_id=song,resolved_source=platform,quality=quality,expires_in=30,
+                    provider="studio-lx",source_name=meta["name"],media_verified=verified)
+    return first_verified(sources,attempt,lambda result:True,budget=12,on_error=log_source_error)
+
+
 class LocalHandler(socketserver.StreamRequestHandler):
     def handle(self):
         self.request.settimeout(3)
@@ -104,6 +150,14 @@ class LocalHandler(socketserver.StreamRequestHandler):
             raw=self.rfile.readline(8193)
             request=json.loads(raw)
             song=request["track_id"]
+            platform=request.get("platform","wy")
+            if platform!="wy":
+                stage="platform_dispatch"
+                result=resolve_platform(self.server.db,self.server.bundle,platform,song,request.get("quality","128k"),
+                                        self.server.fingerprints or (self.server.fingerprint,))
+                event("request_done",platform=platform,ok=bool(result),ms=round((monotonic()-started)*1000))
+                self.wfile.write(json.dumps(result).encode()+b"\n")
+                return
             if not isinstance(song,str) or not song.isascii() or not song.isdecimal() or not 1<=len(song)<=19:raise ValueError()
             # Do not treat an entitlement denial as a reason to try another provider.
             stage="native_check"

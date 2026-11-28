@@ -220,7 +220,7 @@ def playback(song_id: str):
         result = None
         if os.environ.get("STUDIO_LX_PLAYBACK") == "1":
             from .lx_ipc import resolve_local, track_info
-            result = resolve_local(song_id,track_info(song_id,json.loads(known[0])))
+            result = resolve_local(song_id,track_info(song_id,json.loads(known[0])),path=os.environ.get("STUDIO_LX_SOCKET","/run/musicxstudio-lx/resolve.sock"))
         if not result:
             result = resolver.resolve(song_id)
     except (OSError, ValueError, TypeError, AttributeError):
@@ -232,7 +232,7 @@ def playback(song_id: str):
 
 # Unified direct-CDN contract for other platforms. Legacy NetEase route above
 # intentionally remains intact, including its current worker/native fallback.
-from .studio_playback import resolve_approved_track, QUALITIES
+from .studio_playback import resolve_configured_track, QUALITIES
 from .engine_contract import Status, valid_result
 
 @app.get("/api/v1/playback/{platform}/{song_id}")
@@ -245,13 +245,13 @@ def platform_playback(platform: str, song_id: str, quality: str = "128k"):
         known = db.execute("SELECT 1 FROM variant WHERE platform=? AND kind='song' AND original=?",(platform,song_id)).fetchone()
     if not known:
         raise HTTPException(404,"歌曲未收录")
-    result = resolve_approved_track(platform,song_id,quality)
+    result = resolve_configured_track(platform,song_id,quality)
     if result.status in (Status.ERROR,Status.TIMEOUT):
         raise HTTPException(503,"解析暂不可用",headers={"Retry-After":"5"})
     if result.status != Status.OK or result.quality != quality or not valid_result(result):
         raise HTTPException(404,"当前没有授权播放地址")
     return Response(cat.dump(dict(url=result.url,track_id=song_id,resolved_source=platform,
-        quality=result.quality,expires_in=result.expires_in,provider="studio-approved")),
+        quality=result.quality,expires_in=result.expires_in,provider="studio-lx")),
         media_type="application/json",headers={"Cache-Control":"no-store"})
 
 
