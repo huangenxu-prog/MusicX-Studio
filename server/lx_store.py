@@ -1,0 +1,54 @@
+"""Private, inert LX backup storage. No execution, no network, no enablement."""
+import json
+import os
+import sqlite3
+import stat
+from pathlib import Path
+from .lx_inventory import inspect_backup
+
+class PrivateSourceStore:
+    def __init__(self, directory):
+        self.directory = Path(directory)
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = self.directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise PermissionError("source directory must be private and owned by service")
+        self.path = self.directory / "inventory.db"
+
+    def _connect(self):
+        fd = os.open(self.path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise PermissionError("source database must be private")
+        finally:
+            os.close(fd)
+        db = sqlite3.connect(self.path, timeout=5)
+        db.execute("CREATE TABLE IF NOT EXISTS source(fingerprint TEXT PRIMARY KEY, metadata TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS preference(id TEXT PRIMARY KEY, metadata TEXT NOT NULL)")
+        return db
+
+    def import_inventory(self, raw):
+        # Store only inert inventory metadata at this stage; raw scripts and
+        # embedded credentials deliberately remain outside this database.
+        inventory = inspect_backup(raw)
+        db = self._connect()
+        try:
+            with db:
+                for row in inventory.imported:
+                    db.execute("INSERT OR IGNORE INTO source VALUES (?,?)",
+                               (row["fingerprint"],json.dumps(row,ensure_ascii=False)))
+                for row in inventory.builtin_preferences:
+                    db.execute("INSERT INTO preference VALUES (?,?) ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata",
+                               (row["id"],json.dumps(row,ensure_ascii=False)))
+        finally:
+            db.close()
+        return self.list_inventory()
+
+    def list_inventory(self):
+        db = self._connect()
+        try:
+            return {"imported":[json.loads(r[0]) for r in db.execute("SELECT metadata FROM source ORDER BY rowid")],
+                    "builtin_preferences":[json.loads(r[0]) for r in db.execute("SELECT metadata FROM preference ORDER BY id")]}
+        finally:
+            db.close()
