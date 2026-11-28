@@ -10,8 +10,8 @@ from .providers import FEEDS
 
 TYPES = {
     "radio": ("一键随心听", ["hot", "new"], "song"), "drive": ("驾车", ["drive"], "playlist"),
-    "commute": ("通勤", ["commute"], "playlist"), "scene": ("场景电台", ["scene"], "playlist"),
-    "daily": ("每日推荐", ["new", "hot"], "song"), "new": ("新歌速递", ["new"], "song"),
+    "commute": ("通勤", ["commute"], "playlist"), "scene": ("场景电台", ["scene","study","exercise"], "playlist"),
+    "daily": ("每日推荐", ["daily"], "song"), "new": ("新歌速递", ["new"], "song"),
     "charts": ("排行榜", ["hot", "new"], "chart"), "albums": ("热门专辑", ["hot"], "album"),
     "artists": ("热门歌手", ["artists"], "artist"), "playlists": ("推荐歌单", ["playlists"], "playlist"),
     "categories": ("音乐分类", ["categories"], "category"), "guess": ("猜你喜欢", ["hot", "new"], "song")}
@@ -24,7 +24,7 @@ def dump(obj):
 
 def defaults(kind, order):
     return dict(id=kind, type=kind, name=TYPES[kind][0], position=order, count=6, enabled=True,
-                platforms=PLATFORMS[:], hours=12, mode="auto", choices=[])
+                platforms=(["wy","tx"] if kind=="daily" else PLATFORMS[:]), hours=12, mode="auto", choices=[])
 
 
 def connect(path=None):
@@ -51,6 +51,7 @@ def init(db):
       PRIMARY KEY(platform,feed));
     CREATE TABLE IF NOT EXISTS refreshed(id TEXT PRIMARY KEY,updated INTEGER);
     CREATE TABLE IF NOT EXISTS membership(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS detail_lease(id TEXT PRIMARY KEY,expires INTEGER);
     CREATE TABLE IF NOT EXISTS detail(id TEXT PRIMARY KEY,checked INTEGER,body TEXT);
     CREATE TABLE IF NOT EXISTS release(id INTEGER PRIMARY KEY AUTOINCREMENT,created INTEGER,body TEXT,config TEXT);
     """)

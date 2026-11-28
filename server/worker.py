@@ -13,7 +13,8 @@ import sqlite3
 import time
 
 from . import catalog as cat
-from .providers import collect, members
+from .providers import collect
+from .detail import fill
 
 
 def tick(db):
@@ -74,17 +75,7 @@ def refresh_details(db):
         row=db.execute("SELECT checked FROM detail WHERE id=?",(rid,)).fetchone()
         return row[0] if row else 0
     for rid in sorted(due,key=age)[:32]:
-        try:
-            tracks=members(due[rid])
-            if not tracks:
-                raise ValueError("empty membership")
-            with db:
-                db.execute("INSERT OR REPLACE INTO detail VALUES(?,?,?)",(rid,int(time.time()),cat.dump(tracks)))
-        except (KeyError,ValueError,TypeError,OSError) as e:
-            with db:
-                db.execute("INSERT INTO detail VALUES(?,?,NULL) ON CONFLICT(id) DO UPDATE SET checked=excluded.checked",
-                           (rid,int(time.time())-84600))
-            print("membership",rid,type(e).__name__,flush=True)
+        fill(db,due[rid])
         time.sleep(0.5)
 
 

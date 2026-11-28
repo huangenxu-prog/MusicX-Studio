@@ -13,6 +13,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
 from . import catalog as cat
+from . import detail as membership_cache
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 basic = HTTPBasic()
@@ -76,9 +77,21 @@ def detail(rid:str):
     with database() as db:
         row=db.execute("SELECT body FROM membership WHERE id=?" if len(rid)==64 else
                        "SELECT body FROM detail WHERE id=?",(rid,)).fetchone()
-    if not row or not row[0]:
-        raise HTTPException(404,"曲目尚未就绪")
-    return Response(row[0],media_type="application/json",headers={"Cache-Control":"public,max-age=600"})
+    raw=row[0] if row else None
+    if not raw and len(rid)==32:
+        # Only published, server-owned IDs may initiate a bounded metadata lookup.
+        db=cat.connect()
+        try:
+            item=membership_cache.published_item(db,rid)
+            if item:
+                raw=membership_cache.fill(db,item)
+                if not raw:
+                    raise HTTPException(503,"曲目暂未就绪",headers={"Retry-After":"120"})
+        finally:
+            db.close()
+    if not raw:
+        raise HTTPException(404,"曲目不存在")
+    return Response(raw,media_type="application/json",headers={"Cache-Control":"public,max-age=600"})
 
 
 @app.get("/admin",dependencies=[Depends(admin)])

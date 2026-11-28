@@ -124,6 +124,18 @@ class StudioTest(unittest.TestCase):
         item=c.materialize(self.db,rid,["kg"])
         self.assertEqual((item["sourceID"],item["hash"]),("12345","original-hash"))
 
+    def test_first_playlist_open_fills_once_only_for_published_ids(self):
+        with self.db:
+            c.ingest(self.db,"wy","playlists",[dict(source="wy",kind="playlist",sourceID="1",title="合辑",artist="")])
+            c.release(self.db,manual=True)
+        feed=self.client.get("/api/v1/home").json()
+        rid=next(x for x in feed["sections"] if x["type"]=="playlists")["items"][0]["id"]
+        with patch("server.detail.members", return_value=[song("wy","1")]) as upstream:
+            self.assertEqual(self.client.get("/api/v1/items/"+"a"*32).status_code,404)
+            for _ in range(2):
+                self.assertEqual(self.client.get("/api/v1/items/"+rid).json()[0]["sourceID"],"1")
+            self.assertEqual(upstream.call_count,1)
+
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"
         backup(self.db,directory)

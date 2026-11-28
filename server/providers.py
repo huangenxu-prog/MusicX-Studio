@@ -7,10 +7,16 @@ from urllib.request import Request, urlopen
 
 WY = "https://music.163.com/api/"
 CHARTS = {"wy": {"new": 3779629, "hot": 3778678}, "tx": {"new": 27, "hot": 26},
-          "kw": {"new": 17, "hot": 16}, "kg": {"hot": 8888}}
-SCENES = {"drive": "驾车", "commute": "地铁", "scene": "夜晚"}
+          "kw": {"new": 17, "hot": 16}, "kg": {"hot": 8888, "new": 33162}}
+SCENES = {"drive": "驾车", "commute": "地铁", "scene": "夜晚", "study": "学习", "exercise": "运动"}
 FEEDS = [(p, k) for p, charts in CHARTS.items() for k in charts]
 FEEDS += [("wy", k) for k in ["artists", "playlists", "categories", *SCENES]]
+FEEDS += [("kw", k) for k in ["playlists", "categories", *SCENES]]
+FEEDS += [("tx", "playlists"), ("kg", "artists"), ("kg","categories")]
+FEEDS += [(p, "daily") for p in ("wy", "tx", "kw")]
+KW_LIST = "https://wapi.kuwo.cn/api/pc/classify/playlist/"
+KG = "https://mobileservice.kugou.com/api/v3/"
+KW_SCENES = {"drive": "376", "commute": "2202", "scene": "354", "study":"1876", "exercise":"366"}
 
 
 def request(url, **params):
@@ -54,6 +60,13 @@ def wy_song(x):
                   duration=(x.get("duration") or x.get("dt") or 0) / 1000)
 
 
+def kugou_rank(rid):
+    d=request(KG+"rank/song",rankid=rid,page=1,pagesize=30)
+    return [entity("kg","song",x["audio_id"],x["songname"],names(x["authors"],"author_name"),
+                   hash=x["hash"],album=x.get("remark"),albumID=str(x.get("album_id") or ""),
+                   duration=x.get("duration")) for x in d["data"]["info"]]
+
+
 def board(platform, feed):
     rid = CHARTS[platform][feed]
     cover = None
@@ -79,20 +92,57 @@ def board(platform, feed):
                         albumID=str(x.get("albumid") or ""), duration=int(x.get("song_duration") or 0))
                  for x in d["musiclist"][:100]]
     else:
-        d = request("https://mobileservice.kugou.com/api/v3/rank/song", rankid=rid, page=1, pagesize=30)
-        title = "酷狗 TOP500"
-        songs = [entity("kg", "song", x["audio_id"], x["songname"], names(x["authors"], "author_name"),
-                        hash=x["hash"], album=x.get("remark"), albumID=str(x.get("album_id") or ""),
-                        duration=x.get("duration")) for x in d["data"]["info"]]
+        title = "酷狗 TOP500" if feed=="hot" else "酷狗 ACG新歌榜"
+        songs = kugou_rank(rid)
     songs = [s for s in songs if s["artist"]]
     if not songs:
         raise ValueError("empty chart")
     return [entity(platform, "chart", rid, title, cover=cover, tracks=songs)]
 
 
+def qq_catalog(module, method, params):
+    body={"req_0":{"module":module,"method":method,"param":params},
+          "comm":{"uin":"0","format":"json","ct":24,"cv":0}}
+    response=request("https://u.y.qq.com/cgi-bin/musicu.fcg",data=json.dumps(body,separators=(",",":")))
+    return response["req_0"]["data"]
+
+
+def kuwo_lists(tag=None):
+    if tag:
+        rows=request(KW_LIST+"getTagPlayList",pn=1,id=tag,rn=20)["data"]["data"]
+    else:
+        rows=request(KW_LIST+"getRcmPlayList",loginUid=0,loginSid=0,appUid=76039576,pn=1,rn=20,order="hot")["data"]["data"]
+    return [entity("kw","playlist",x["id"],x["name"],cover=x.get("img")) for x in rows]
+
+
 def collect(platform, feed):
     if feed in CHARTS[platform]:
         return board(platform, feed)
+    if feed=="daily":
+        recommendations=collect(platform,"playlists")
+        if not recommendations:
+            raise ValueError("empty recommendations")
+        return members(recommendations[0])
+    if platform=="tx" and feed=="playlists":
+        rows=qq_catalog("playlist.HotRecommendServer","get_hot_recommend",{"async":1,"cmd":2})["v_hot"]
+        return [entity("tx","playlist",x["content_id"],x["title"],cover=x.get("cover")) for x in rows]
+    if platform=="kw":
+        if feed=="categories":
+            groups=request(KW_LIST+"getTagList",cmd="rcm_keyword_playlist",prod="kwplayer_pc_9.0.5.0",
+                           user=0,vipver="9.0.5.0",source="kwplayer_pc_9.0.5.0")["data"]
+            return [entity("kw","category",x["id"],x["name"],cover=x.get("img"))
+                    for g in groups for x in g.get("data",[]) if str(x.get("digest"))=="10000"]
+        if feed in KW_SCENES or feed=="playlists":
+            return kuwo_lists(KW_SCENES.get(feed))
+    if platform=="kg" and feed=="categories":
+        ranks=request(KG+"rank/list",plat=0,page=1,pagesize=50)["data"]["info"]
+        genres={"民谣榜","电音榜","国乐榜","爵士榜","古典榜","粤剧榜","京剧榜","南音榜"}
+        return [entity("kg","category",x["rankid"],x["rankname"],cover=(x.get("imgurl") or "").replace("{size}","240"))
+                for x in ranks if x.get("rankname") in genres]
+    if platform=="kg" and feed=="artists":
+        groups=request(KG+"singer/list",type=1,showtype=2,page=1,pagesize=15)["data"]["info"]
+        return [entity("kg","artist",x["singerid"],x["singername"],cover=x.get("imgurl","").replace("{size}","240"))
+                for g in groups if g.get("title")=="热门" for x in g["singer"]]
     if platform != "wy":
         raise ValueError("unsupported feed")
     if feed == "artists":
@@ -111,9 +161,42 @@ def collect(platform, feed):
 
 def members(item):
     """Resolve catalogue membership by upstream ID, only for published resources."""
+    kind,rid=item["kind"],item["sourceID"]
+    if item["source"]=="tx" and kind=="playlist":
+        rows=qq_catalog("music.srfDissInfo.aiDissInfo","uniform_get_Dissinfo",
+                        {"disstid":int(rid),"song_begin":0,"song_num":50})["songlist"]
+        result=[]
+        for row in rows:
+            a=row.get("album") or {}
+            mid=a.get("mid")
+            result.append(entity("tx","song",row["mid"],row.get("title") or row["name"],names(row["singer"]),
+                                 f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{mid}.jpg" if mid else None,
+                                 album=a.get("name"),albumID=mid,duration=row.get("interval")))
+        return result
+    if item["source"]=="kw":
+        if kind=="category":
+            lists=kuwo_lists(rid)
+            if not lists:
+                raise ValueError("empty category")
+            rid=lists[0]["sourceID"]
+        rows=request("https://nplserver.kuwo.cn/pl.svc",op="getlistinfo",pid=rid,pn=0,rn=50,encode="utf8",
+                     keyset="pl2012",identity="kuwo",pcmp4=1,vipver="MUSIC_9.0.5.0_W1",newver=1)["musiclist"]
+        return [entity("kw","song",x["id"],x["name"],x["artist"],x.get("albumpic"),
+                       album=x.get("album"),albumID=str(x.get("albumid") or ""),duration=int(x.get("duration") or 0))
+                for x in rows]
+    if item["source"]=="kg" and kind=="category":
+        return kugou_rank(rid)
+    if item["source"]=="kg" and kind=="artist":
+        rows=request(KG+"singer/song",singerid=rid,page=1,pagesize=30,sorttype=2)["data"]["info"]
+        result=[]
+        for x in rows:
+            artist,separator,title=x["filename"].partition(" - ")
+            if separator and x.get("audio_id") and x.get("hash"):
+                result.append(entity("kg","song",x["audio_id"],title,artist,hash=x["hash"],album=x.get("album_name"),
+                                     albumID=str(x.get("album_id") or ""),duration=x.get("duration")))
+        return result
     if item["source"]!="wy":
         raise ValueError("unsupported membership")
-    kind,rid=item["kind"],item["sourceID"]
     if kind=="artist":
         if not rid.isdecimal():
             raise ValueError("invalid artist ID")
