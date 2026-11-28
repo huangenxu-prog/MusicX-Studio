@@ -515,50 +515,13 @@ struct LXMusicURLResolver: MusicURLResolving, @unchecked Sendable {
             .filter { $0.isLetter || $0.isNumber }
     }
 
-    /// Clear per-track provider exclusions when the user explicitly starts
-    /// that track again. Keep a valid prefetch cache when no failure was recorded.
+    // The server is the only provider. A fresh request is always uncached.
     func resetPlaybackFallbackState(for song: MusicSong, quality: MusicQuality = .high) async {
-        if PlaybackProviderFallbackState.shared.reset(song: song, quality: quality) {
-            await MusicCache.shared.removeValue(for: resourceCacheKey(for: song, quality: quality))
-        }
+        _ = PlaybackProviderFallbackState.shared.reset(song: song, quality: quality)
     }
 
-    /// Continue with the next provider after AVPlayer rejects the previously
-    /// resolved stream. The cached resource carries its provider identity, so a
-    /// fresh lookup cannot return the same provider's failing URL again.
     func resolveFresh(song: MusicSong, quality: MusicQuality = .high) async throws -> URL {
-        let cacheKey = resourceCacheKey(for: song, quality: quality)
-        let previousResource: ResolvedMusicResource? = await MusicCache.shared.value(
-            for: cacheKey, as: ResolvedMusicResource.self
-        )
-        await MusicCache.shared.removeValue(for: cacheKey)
-
-        if let previousResource {
-            PlaybackProviderFallbackState.shared.recordFailure(
-                providerID: previousResource.providerID,
-                song: song,
-                quality: quality
-            )
-        }
-        let excludedProviders = PlaybackProviderFallbackState.shared.excludedProviders(
-            for: song,
-            quality: quality
-        )
-        let resource = try await MusicResourceEngine(session: session).resolveResource(
-            song: song,
-            quality: quality,
-            excludingProviderIDs: excludedProviders
-        )
-        await MusicCache.shared.insert(resource, for: cacheKey, ttl: 20)
-        MusicSourceDiagnostics.shared.record(
-            event: "playback-provider-fallback",
-            source: song.source.rawValue,
-            provider: resource.providerID,
-            duration: 0,
-            result: "next_provider_selected",
-            detail: previousResource.map { "previous_provider=\($0.providerID)" }
-        )
-        return resource.url
+        try await MusicResourceEngine(session: session).resolveResource(song: song, quality: quality).url
     }
 
     /// Retry one time only for transient transport failures. Provider-side errors and
