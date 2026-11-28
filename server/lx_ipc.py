@@ -13,7 +13,7 @@ def track_info(track_id,item):
 def resolve_local(song_id, info=None, path="/run/musicxstudio-lx/resolve.sock", *, platform="wy", quality="128k"):
     try:
         payload={"track_id":song_id}
-        if platform!="wy":payload.update(platform=platform,quality=quality)
+        payload.update(platform=platform,quality=quality)
         if info is not None:payload["music_info"]=info
         raw=json.dumps(payload,ensure_ascii=False).encode()+b"\n"
         if len(raw)>8192:return None

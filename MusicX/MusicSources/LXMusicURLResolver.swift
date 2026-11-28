@@ -109,7 +109,7 @@ struct LXMusicURLResolver: MusicURLResolving, @unchecked Sendable {
     }
 
     private func resourceCacheKey(for song: MusicSong, quality: MusicQuality) -> String {
-        "studio-playback-resource-v1|\(song.source.rawValue)|\(song.sourceID)|\(song.source == .netease ? MusicQuality.standard.rawValue : quality.rawValue)"
+        "studio-playback-resource-v1|\(song.source.rawValue)|\(song.sourceID)|\(quality.rawValue)"
     }
 
     private func resolve(song: MusicSong, quality: MusicQuality, useCache: Bool) async throws -> URL {

@@ -346,12 +346,7 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
               !host.hasSuffix(".local"), !host.hasSuffix(".internal"), !host.hasSuffix(".localhost"),
               host.range(of: "^[0-9.]+$", options: .regularExpression) == nil
         else { return nil }
-        if song.source == .netease {
-            guard let bitrate = reply.bitrate, (120000...140000).contains(bitrate),
-                  host.hasSuffix(".music.126.net") || host.hasSuffix(".music.163.com") else { return nil }
-        } else {
-            guard reply.quality == quality.rawValue else { return nil }
-        }
+        guard reply.quality == quality.rawValue else { return nil }
         return ResolvedMusicResource(url: reply.url, providerID: identifier, providerName: displayName)
     }
 }
@@ -387,7 +382,7 @@ struct MusicResourceEngine {
         let provider = StudioNativeAudioProvider(session: session)
         let started = Date()
         do {
-            let requestedQuality: MusicQuality = song.source == .netease ? .standard : quality
+            let requestedQuality = quality
             guard let resource = try await provider.resolve(song: song, quality: requestedQuality),
                   Self.isValidStreamURL(resource.url) else {
                 throw MusicSourceError.noPlayableURL(source: song.source, details: "Studio 服务端未返回可用地址")

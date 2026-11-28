@@ -209,7 +209,9 @@ def revert(rid:int):
 
 
 @app.get("/api/v1/playback/wy/{song_id}")
-def playback(song_id: str, title: str = "", artist: str = "", album: str = "", album_id: str = "", duration: float = 0):
+def playback(song_id: str, title: str = "", artist: str = "", album: str = "", album_id: str = "", duration: float = 0, quality: str = "128k"):
+    if quality not in QUALITIES:
+        raise HTTPException(422,"无效音质")
     if not re.fullmatch(r"[1-9][0-9]{0,18}", song_id):
         raise HTTPException(422,"无效歌曲 ID")
     with database() as db:
@@ -225,7 +227,9 @@ def playback(song_id: str, title: str = "", artist: str = "", album: str = "", a
                     if value not in (None,"",0) and not item.get(key):
                         item[key] = value
             if item:
-                result = resolve_local(song_id,item,path=os.environ.get("STUDIO_LX_SOCKET","/run/musicxstudio-lx/resolve.sock"))
+                result = resolve_local(song_id,item,path=os.environ.get("STUDIO_LX_SOCKET","/run/musicxstudio-lx/resolve.sock"),quality=quality)
+                if result and result.get("quality") != quality:
+                    result = None
         else:
             result = resolver.resolve(song_id)
     except (OSError, ValueError, TypeError, AttributeError):

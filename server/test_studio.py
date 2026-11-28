@@ -211,6 +211,15 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(lx.call_args.args[1]["sourceID"],"999")
             native.resolve.assert_not_called()
 
+    def test_netease_configured_quality_and_cdn(self):
+        answer={"url":"https://audio.example.com/fixture.flac","track_id":"999","resolved_source":"wy","quality":"flac","expires_in":0}
+        with patch.dict(os.environ,STUDIO_LX_PLAYBACK="1"), patch("server.lx_ipc.resolve_local",return_value=answer) as lx:
+            response=self.client.get("/api/v1/playback/wy/999",params={"title":"Fixture","quality":"flac"})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.json(),answer)
+            self.assertEqual(lx.call_args.kwargs["quality"],"flac")
+            self.assertEqual(self.client.get("/api/v1/playback/wy/999?quality=invalid").status_code,422)
+
     def test_on_demand_metadata(self):
         from .studio_playback import lookup_track
         with patch("server.providers.request",return_value={"songs":[{"id":999,"name":"Fixture"}]}):

@@ -126,15 +126,8 @@ def resolve_platform(db,bundle,platform,song,quality,fingerprints,item=None):
         url=result["url"]
         if not valid_result(Result(Status.OK,url,quality,0)):return None
         event("source_result",platform=platform,fingerprint=fp[:12],status="candidate")
-        # Keep the NetEase response contract for older clients. Entitlement is
-        # is determined by the source, never inferred from a URL.
-        response=dict(url=url,track_id=song,resolved_source=platform,quality=quality,expires_in=0,
-                      provider="studio-lx",source_name=meta["name"])
-        if platform=="wy":
-            if not (urlsplit(url).hostname or "").endswith((".music.126.net",".music.163.com")):
-                return None
-            response["bitrate"]=128000
-        return response
+        return dict(url=url,track_id=song,resolved_source=platform,quality=quality,expires_in=0,
+                    provider="studio-lx",source_name=meta["name"])
     # Match upstream LX's ordered source selection rather than a global race.
     # Each isolated attempt retains its own bounded runtime.
     for fp in sources:
