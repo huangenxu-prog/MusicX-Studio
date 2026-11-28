@@ -278,6 +278,49 @@ private struct BundledLXScript: Decodable {
     let contents: String
 }
 
+/// Optional Studio server resolver. Standard quality only until the server
+/// advertises additional verified qualities.
+private struct StudioNativeAudioProvider: MusicResourceProvider {
+    let identifier = "studio-netease-native"
+    let displayName = "Studio 服务端解析"
+    let session: URLSession
+
+    private struct Reply: Decodable {
+        let url: URL
+        let track_id: String
+        let resolved_source: String
+        let bitrate: Int
+        let expires_in: Int
+    }
+
+    func resolve(song: MusicSong, quality: MusicQuality) async throws -> ResolvedMusicResource? {
+        guard song.source == .netease, quality == .standard,
+              UserDefaults.standard.bool(forKey: "studioPlaybackEnabled"),
+              let raw = UserDefaults.standard.string(forKey: "studioServer"),
+              let server = StudioServer(raw, session: session),
+              song.sourceID.range(of: "^[1-9][0-9]{0,18}$", options: .regularExpression) != nil
+        else { return nil }
+
+        let endpoint = server.base.appendingPathComponent("api/v1/playback/wy").appendingPathComponent(song.sourceID)
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1.5)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        guard reply.track_id == song.sourceID, reply.resolved_source == "wy",
+              reply.bitrate >= 120000, reply.bitrate <= 140000, reply.expires_in > 0,
+              let components = URLComponents(url: reply.url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              components.user == nil, components.password == nil,
+              components.port == nil || components.port == 443,
+              let host = components.host?.lowercased(),
+              host.hasSuffix(".music.126.net") || host.hasSuffix(".music.163.com")
+        else { return nil }
+        return ResolvedMusicResource(url: reply.url, providerID: identifier, providerName: displayName)
+    }
+}
+
 /// The middle layer between the player-facing resolver and external supplier libraries.
 /// It intentionally does not own playback URL caching; MusicCache remains in the
 /// existing LXMusicURLResolver compatibility boundary.
@@ -336,7 +379,7 @@ struct MusicResourceEngine {
         let directProviders: [any MusicResourceProvider]
         switch song.source {
         case .netease:
-            directProviders = [NetEaseNativeAudioProvider(session: session)]
+            directProviders = [StudioNativeAudioProvider(session: session), NetEaseNativeAudioProvider(session: session)]
         case .qq:
             // These are existing direct-URL adapters, not official QQ APIs.
             directProviders = [QQChkszAudioProvider(session: session)]
