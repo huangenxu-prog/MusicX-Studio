@@ -3,6 +3,7 @@ from hashlib import scrypt, sha256
 from hmac import compare_digest
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -14,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from . import catalog as cat
 from . import detail as membership_cache
+from .playback import resolver
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 basic = HTTPBasic()
@@ -204,3 +206,20 @@ def revert(rid:int):
         except ValueError:
             raise HTTPException(404,"找不到版本")
     return True
+
+
+@app.get("/api/v1/playback/wy/{song_id}")
+def playback(song_id: str):
+    if not re.fullmatch(r"[1-9][0-9]{0,18}", song_id):
+        raise HTTPException(422,"无效歌曲 ID")
+    with database() as db:
+        known = db.execute("SELECT 1 FROM variant WHERE platform='wy' AND kind='song' AND original=?", (song_id,)).fetchone()
+    if not known:
+        raise HTTPException(404,"歌曲未收录")
+    try:
+        result = resolver.resolve(song_id)
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise HTTPException(503,"解析暂不可用",headers={"Retry-After":"5"})
+    if not result:
+        raise HTTPException(404,"当前没有授权播放地址")
+    return Response(cat.dump(result),media_type="application/json",headers={"Cache-Control":"no-store"})
