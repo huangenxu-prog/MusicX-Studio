@@ -84,6 +84,17 @@ try{
   fixturePath=path.join(staging,'studio-native-fixture.js');
   fs.writeFileSync(fixturePath,fixture,{mode:0o600});fs.chownSync(fixturePath,owner.uid,owner.gid);
   await rpc.remote.inited();
+  // Upstream publishes its command/resource list on a 500ms throttle.
+  // Wait for the actual registration event rather than assuming load is enough.
+  let commandReady=false;
+  for(let i=0;i<30;i++){
+    const list=await remote.getResourceList();
+    if(list?.commands?.some(command=>command.fullCommand===extId+':addLocalSource')){
+      commandReady=true;break;
+    }
+    await sleep(200);
+  }
+  if(!commandReady)throw Error('Official import command registration not confirmed');
   await rpc.remote.executeCommand(extId+':addLocalSource',[]);
   const getConfig=()=>remote.getExtensionConfigValues(extId,['importedScriptSources','enabledScripts']);
   if(!(await getConfig()).importedScriptSources?.some(s=>s.id===fixtureId))throw Error('Official import failed');
