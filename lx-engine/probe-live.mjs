@@ -6,6 +6,7 @@ const [bundlePath,scriptPath,socketPath]=process.argv.slice(2);
 const start=Date.now(), timers=new Map();
 let seq=0,requests=0,phase='registration',status='error',platforms={},host=null,deadline,candidate=null,returnURL=false;
 const errors={};
+let failure=null;
 function metadataRequest(opts) {
   requests++;
   return new Promise((resolve,reject)=>{
@@ -42,15 +43,25 @@ try {
   const api=context.LXHarness;
   await api.exposeObject.setupEnv({name:input.name||'Local source'},script);
   vm.runInContext(script,context,{timeout:1500});
-  platforms=JSON.parse(api.state()).registered||{};
+  if(input.compatibilityProbe===true){
+    const until=Date.now()+8000;
+    while(!JSON.parse(api.state()).registered&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  const registered=JSON.parse(api.state()).registered;
+  if(!registered)throw Error('not_ready');
+  platforms=registered;
   phase='resolution';
   if(!platforms[input.source]?.includes(input.quality))status='unsupported';
   else {
-    const url=await Promise.race([api.exposeObject.getMusicUrl({...input.musicInfo,source:input.source},input.quality),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('deadline')),12000);})]);
+    const url=await Promise.race([api.exposeObject.getMusicUrl({...input.musicInfo,source:input.source},input.quality),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('deadline')),input.compatibilityProbe===true?15000:12000);})]);
     const u=new URL(url);
     if(u.protocol!=='https:'||u.username||u.password)throw Error('invalid URL');
     host=u.hostname;candidate=u.href;status='candidate';
   }
-}catch{status=phase==='registration'?'registration_failed':'resolution_failed';}
+}catch(e){
+  status=phase==='registration'?'registration_failed':'resolution_failed';
+  const message=typeof e?.message==='string'?e.message:'';
+  failure=message==='deadline'?'deadline':message==='not_ready'?'not_ready':message==='invalid URL'?'invalid_url':message==='Invalid response'?'invalid_response':e?.name==='TypeError'?'type_error':e?.name==='ReferenceError'?'reference_error':'script_rejected';
+}
 finally{clearTimeout(deadline);for(const t of timers.values())clearTimeout(t);}
-process.stdout.write(JSON.stringify({status,phase,requests,platforms,host,errors,ms:Date.now()-start,...(returnURL&&candidate?{url:candidate}:{})})+'\n',()=>process.exit(0));
+process.stdout.write(JSON.stringify({status,phase,requests,platforms,host,errors,failure,ms:Date.now()-start,...(returnURL&&candidate?{url:candidate}:{})})+'\n',()=>process.exit(0));
