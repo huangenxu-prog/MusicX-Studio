@@ -97,7 +97,7 @@ def logged_verify(result):
 
 def resolve_platform(db,bundle,platform,song,quality,fingerprints,item=None):
     """Use the same isolated LX runtime as acceptance, with exact catalog identity."""
-    if platform not in ("tx","kw","kg") or quality not in ("128k","320k","flac","flac24bit") or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song):
+    if platform not in ("wy","tx","kw","kg") or quality not in ("128k","320k","flac","flac24bit") or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song):
         return None
     from .lx_metadata_integration import read_only
     from .lx_catalog_metadata import to_anylisten, to_lx
@@ -127,8 +127,15 @@ def resolve_platform(db,bundle,platform,song,quality,fingerprints,item=None):
         url=result["url"]
         if not valid_result(Result(Status.OK,url,quality,0)):return None
         event("source_result",platform=platform,fingerprint=fp[:12],status="candidate")
-        return dict(url=url,track_id=song,resolved_source=platform,quality=quality,expires_in=0,
-                    provider="studio-lx",source_name=meta["name"])
+        # Keep the NetEase response contract for older clients. Entitlement is
+        # checked before this function is called, never inferred from a URL.
+        response=dict(url=url,track_id=song,resolved_source=platform,quality=quality,expires_in=0,
+                      provider="studio-lx",source_name=meta["name"])
+        if platform=="wy":
+            if not (urlsplit(url).hostname or "").endswith((".music.126.net",".music.163.com")):
+                return None
+            response["bitrate"]=128000
+        return response
     # Match upstream LX's ordered source selection rather than a global race.
     # Each isolated attempt retains its own bounded runtime.
     for fp in sources:
@@ -167,20 +174,9 @@ class LocalHandler(socketserver.StreamRequestHandler):
             event("native_check",allowed=bool(authorized),code=row.get("code") if type(row.get("code")) is int else None,fee=row.get("fee") if type(row.get("fee")) is int else None)
             if authorized:
                 stage="dispatch"
-                fingerprints=getattr(self.server,"fingerprints",())
-                if fingerprints:
-                    sources=eligible_sources(self.server.db,fingerprints,"wy")
-                    event("dispatch",sources=[fp[:12] for fp in sources])
-                    stage="catalog_metadata"
-                    info=request.get("music_info")
-                    if info is None:info=music_info(song)
-                    if not isinstance(info,dict) or str(info.get("songmid"))!=song:raise ValueError("invalid metadata")
-                    event("catalog_metadata",ok=True,fields=sorted(info))
-                    stage="dispatch"
-                    result=first_verified(sources,lambda fp: resolve_one(self.server.db,self.server.bundle,song,fp,timeout=9,info=info),logged_verify,on_error=log_source_error)
-                else:
-                    result=resolve_one(self.server.db,self.server.bundle,song,self.server.fingerprint)
-                    if result and not logged_verify(result):result=None
+                fingerprints=getattr(self.server,"fingerprints",()) or (self.server.fingerprint,)
+                result=resolve_platform(self.server.db,self.server.bundle,"wy",song,"128k",
+                                        fingerprints,request.get("music_info"))
         except Exception as exc:
             event("request_error",phase=stage,**exception_details(exc))
             result=None

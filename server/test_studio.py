@@ -203,6 +203,14 @@ class StudioTest(unittest.TestCase):
         with patch("server.app.resolve_configured_track",return_value=Result(Status.DENIED)):
             self.assertEqual(self.client.get("/api/v1/playback/kg/123").status_code,404)
 
+    def test_netease_configured_engine_uses_client_metadata(self):
+        with patch.dict(os.environ,STUDIO_LX_PLAYBACK="1"), patch("server.app.lookup_track",side_effect=AssertionError("unexpected detail query")), patch("server.lx_ipc.resolve_local",return_value=None) as lx, patch("server.app.resolver") as native:
+            result=self.client.get("/api/v1/playback/wy/999",params={"title":"Fixture","artist":"Singer","duration":201})
+            self.assertEqual(result.status_code,404)
+            self.assertEqual(lx.call_args.args[0],"999")
+            self.assertEqual(lx.call_args.args[1]["sourceID"],"999")
+            native.resolve.assert_not_called()
+
     def test_on_demand_metadata(self):
         from .studio_playback import lookup_track
         with patch("server.providers.request",return_value={"songs":[{"id":999,"name":"Fixture"}]}):

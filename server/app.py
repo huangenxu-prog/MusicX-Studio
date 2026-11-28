@@ -209,7 +209,7 @@ def revert(rid:int):
 
 
 @app.get("/api/v1/playback/wy/{song_id}")
-def playback(song_id: str):
+def playback(song_id: str, title: str = "", artist: str = "", album: str = "", album_id: str = "", duration: float = 0):
     if not re.fullmatch(r"[1-9][0-9]{0,18}", song_id):
         raise HTTPException(422,"无效歌曲 ID")
     with database() as db:
@@ -217,11 +217,16 @@ def playback(song_id: str):
     try:
         result = None
         if os.environ.get("STUDIO_LX_PLAYBACK") == "1":
-            from .lx_ipc import resolve_local, track_info
-            item = json.loads(known[0]) if known else lookup_track("wy",song_id)
+            from .lx_ipc import resolve_local
+            supplied = client_track("wy",song_id,title,artist,album,album_id,duration)
+            item = json.loads(known[0]) if known else supplied
+            if known and supplied:
+                for key,value in supplied.items():
+                    if value not in (None,"",0) and not item.get(key):
+                        item[key] = value
             if item:
-                result = resolve_local(song_id,track_info(song_id,item),path=os.environ.get("STUDIO_LX_SOCKET","/run/musicxstudio-lx/resolve.sock"))
-        if not result:
+                result = resolve_local(song_id,item,path=os.environ.get("STUDIO_LX_SOCKET","/run/musicxstudio-lx/resolve.sock"))
+        else:
             result = resolver.resolve(song_id)
     except (OSError, ValueError, TypeError, AttributeError):
         raise HTTPException(503,"解析暂不可用",headers={"Retry-After":"5"})
@@ -231,7 +236,7 @@ def playback(song_id: str):
 
 
 # Unified direct-CDN contract for other platforms. Legacy NetEase route above
-# intentionally remains intact, including its current worker/native fallback.
+# keeps the public endpoint and the worker entitlement check.
 from .studio_playback import resolve_configured_track, lookup_track, client_track, QUALITIES
 from .engine_contract import Status, valid_result
 

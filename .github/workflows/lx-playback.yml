@@ -41,18 +41,18 @@ jobs:
                   t=threading.Thread(target=server.serve_forever,daemon=True)
                   t.start()
                   try:
-                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=None), patch("server.lx_local_worker.resolve_one") as lx:
+                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=None), patch("server.lx_local_worker.resolve_platform") as lx:
                           assert resolve_local("42",path) is None
                           lx.assert_not_called()
-                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=answer), patch("server.lx_local_worker.resolve_one",return_value=answer), patch("server.lx_local_worker.verify_https",return_value=True):
+                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=answer), patch("server.lx_local_worker.resolve_platform",return_value=answer):
                           assert resolve_local("42",path)==answer
-                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=answer), patch("server.lx_local_worker.resolve_one",return_value=answer), patch("server.lx_local_worker.verify_https",return_value=False):
+                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=answer), patch("server.lx_local_worker.resolve_platform",return_value=None):
                           assert resolve_local("42",path) is None
                   finally:
                       server.shutdown()
                       t.join()
           assert resolve_local("42",path) is None
-          print("Local API response, authorization gate, HEAD failure and missing worker passed")
+          print("Local API response, authorization gate, LX failure and missing worker passed")
           PY
       - name: Multi-source scheduling and platform filtering
         run: |

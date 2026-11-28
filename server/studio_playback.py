@@ -35,7 +35,7 @@ def client_track(platform, original, title, artist, album="", album_id="", durat
                  song_number=0, media_mid="", album_mid="", track_hash=""):
     """Preserve actual platform metadata; never fabricate a missing ID or hash."""
     import math
-    if platform not in ("tx","kw","kg") or not title.strip():
+    if platform not in ("wy","tx","kw","kg") or not title.strip():
         return None
     item = dict(source=platform,sourceID=original,title=title[:512],artist=artist[:512],
                 album=album[:512],albumID=album_id[:128],
