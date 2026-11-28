@@ -2,6 +2,7 @@
 import hashlib,json,os,pathlib,pwd,shutil,socketserver,sqlite3,subprocess,tempfile,threading,socket,sys,grp
 from urllib.parse import urlsplit, urlunsplit
 from time import monotonic
+import traceback
 
 def event(stage, **fields):
     print(json.dumps({'lx_stage':stage,**fields},ensure_ascii=False),flush=True)
@@ -11,7 +12,7 @@ from .lx_dispatch import eligible_sources, first_verified
 from .playback import authorized_url, verify_https
 from .playback_probe import native_request
 
-def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16):
+def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16, info=None):
     root=pathlib.Path(__file__).resolve().parent.parent
     user=pwd.getpwnam("nobody")
     node=shutil.which("node")
@@ -26,7 +27,7 @@ def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16):
         return None
     raw,body=row
     name=json.loads(raw)["name"]
-    info=music_info(track_id)
+    if info is None:info=music_info(track_id)
     if hashlib.sha256(body).hexdigest()!=fingerprint:
         event("hash_mismatch", fingerprint=fingerprint[:12])
         return None
@@ -71,6 +72,14 @@ def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16):
     url=urlunsplit(("https",u.hostname,u.path,u.query,""))
     return {"url":url,"resolved_source":"wy","track_id":track_id,"provider":"studio-lx","source_name":name,"bitrate":128000,"expires_in":30}
 
+def exception_details(exc):
+    frame=traceback.extract_tb(exc.__traceback__)[-1]
+    return {"error":type(exc).__name__,"file":os.path.basename(frame.filename),"line":frame.lineno,
+            "sqlite_error":getattr(exc,"sqlite_errorname",None),"errno":getattr(exc,"errno",None)}
+
+def log_source_error(fp,exc):
+    event("source_exception",fingerprint=fp[:12],**exception_details(exc))
+
 def logged_verify(result):
     try:
         ok=verify_https(result)
@@ -87,8 +96,9 @@ class LocalHandler(socketserver.StreamRequestHandler):
         started=monotonic()
         stage="request"
         try:
-            raw=self.rfile.readline(1025)
-            song=json.loads(raw)["track_id"]
+            raw=self.rfile.readline(8193)
+            request=json.loads(raw)
+            song=request["track_id"]
             if not isinstance(song,str) or not song.isascii() or not song.isdecimal() or not 1<=len(song)<=19:raise ValueError()
             # Do not treat an entitlement denial as a reason to try another provider.
             stage="native_check"
@@ -102,12 +112,18 @@ class LocalHandler(socketserver.StreamRequestHandler):
                 if fingerprints:
                     sources=eligible_sources(self.server.db,fingerprints,"wy")
                     event("dispatch",sources=[fp[:12] for fp in sources])
-                    result=first_verified(sources,lambda fp: resolve_one(self.server.db,self.server.bundle,song,fp,timeout=9),logged_verify)
+                    stage="catalog_metadata"
+                    info=request.get("music_info")
+                    if info is None:info=music_info(song)
+                    if not isinstance(info,dict) or str(info.get("songmid"))!=song:raise ValueError("invalid metadata")
+                    event("catalog_metadata",ok=True,fields=sorted(info))
+                    stage="dispatch"
+                    result=first_verified(sources,lambda fp: resolve_one(self.server.db,self.server.bundle,song,fp,timeout=9,info=info),logged_verify,on_error=log_source_error)
                 else:
                     result=resolve_one(self.server.db,self.server.bundle,song,self.server.fingerprint)
                     if result and not logged_verify(result):result=None
         except Exception as exc:
-            event("request_error",phase=stage,error=type(exc).__name__)
+            event("request_error",phase=stage,**exception_details(exc))
             result=None
         event("request_done",ok=bool(result),ms=round((monotonic()-started)*1000))
         try:self.wfile.write(json.dumps(result).encode()+b"\n")
