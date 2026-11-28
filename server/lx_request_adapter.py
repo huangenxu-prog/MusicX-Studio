@@ -4,24 +4,35 @@ Accept the upstream preload's options without per-provider rewrites.
 Only bounded public HTTPS metadata responses are consumed.
 """
 import json
+import http.client
 import socket
 from urllib.parse import urlsplit, urlencode
 from .lx_metadata_transport import PinnedHTTPS
 from .lx_network_policy import public_addresses, MAX_RESPONSE_BYTES
 from .lx_metadata_response import RejectedResponse
 
-def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=PinnedHTTPS):
+class PinnedHTTP(http.client.HTTPConnection):
+    def __init__(self, host, address, timeout):
+        super().__init__(host,80,timeout=timeout)
+        self.address=address
+
+    def connect(self):
+        self.sock=socket.create_connection((self.address,80),self.timeout)
+
+def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=PinnedHTTPS, allow_http=False):
     from .lx_network_policy import authorize
     url=opts["url"]
     method=str(opts.get("method") or "GET").upper()
     if not isinstance(url,str) or len(url)>8192 or any(ord(c)<=32 or ord(c)==127 for c in url) or "\\" in url:
         raise RejectedResponse("invalid URL")
     u=urlsplit(url)
-    if u.scheme!="https" or not u.hostname or u.username is not None or u.password is not None or u.port not in (None,443) or u.fragment or method not in ("GET","POST","HEAD"):
+    plain=u.scheme=="http" and allow_http and endpoints is None and method in ("GET","HEAD")
+    port=80 if plain else 443
+    if (u.scheme!="https" and not plain) or not u.hostname or u.username is not None or u.password is not None or u.port not in (None,port) or u.fragment or method not in ("GET","POST","HEAD"):
         raise RejectedResponse("unsupported request")
     if endpoints is not None and not authorize(url,method,endpoints):
         raise RejectedResponse("endpoint not approved")
-    addresses=list(dict.fromkeys(r[4][0] for r in resolve(u.hostname,443,type=socket.SOCK_STREAM)))
+    addresses=list(dict.fromkeys(r[4][0] for r in resolve(u.hostname,port,type=socket.SOCK_STREAM)))
     if not public_addresses(addresses):
         raise RejectedResponse("address not public")
     headers={}
@@ -30,6 +41,8 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
         k=str(k).lower()
         if k not in blocked and isinstance(v,(str,int,float)):
             headers[k]=str(v)
+    if plain and any(k in headers for k in ("authorization","cookie","x-api-key","api-key")):
+        raise RejectedResponse("plaintext credential header")
     headers["accept-encoding"]="identity"
     headers.setdefault("user-agent","MusicX-Studio")
     body=None
@@ -49,7 +62,7 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
     if body is not None and (method!="POST" or len(body)>65536):
         raise RejectedResponse("invalid request body")
     timeout=min(5,max(.1,float(opts.get("timeout") or 5000)/1000))
-    conn=connection(u.hostname,addresses[0],timeout)
+    conn=(PinnedHTTP if plain else connection)(u.hostname,addresses[0],timeout)
     try:
         conn.request(method,(u.path or "/")+("?" + u.query if u.query else ""),body=body,headers=headers)
         response=conn.getresponse()
