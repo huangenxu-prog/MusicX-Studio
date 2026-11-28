@@ -155,6 +155,31 @@ class StudioTest(unittest.TestCase):
                 self.assertEqual(result.headers["cache-control"],"no-store")
             self.assertEqual(calls,["123"])
 
+    def test_engine_dispatch(self):
+        from .engine_contract import Dispatcher, Track, Result, Status
+        from types import SimpleNamespace
+        calls=[]
+        def engine(name,result):
+            return SimpleNamespace(name=name,resolve=lambda track:(calls.append(name) or result))
+        track=Track("wy","123")
+        good=Result(Status.OK,"https://audio.example.com/test.mp3","128k",60)
+        dispatcher=Dispatcher([engine("lx",Result(Status.NO_MATCH)),engine("native",good)])
+        self.assertEqual(dispatcher.resolve(track),good)
+        self.assertEqual(calls,["lx","native"])
+        self.assertNotIn("https://",str(dispatcher.report()))
+        self.assertEqual(dispatcher.report()[0]["statuses"],{"no_match":1})
+        calls.clear()
+        denied=Dispatcher([engine("lx",Result(Status.DENIED)),engine("native",good)])
+        self.assertEqual(denied.resolve(track).status,Status.DENIED)
+        self.assertEqual(calls,["lx"])
+        for url in ["http://audio.example.com/test","https://127.0.0.1/test","https://cloud.internal/test","https://user@audio.example.com/test"]:
+            bad=Dispatcher([engine("lx",Result(Status.OK,url,"128k",60))])
+            self.assertEqual(bad.resolve(track).status,Status.NO_MATCH)
+            self.assertEqual(bad.report()[0]["statuses"],{"error":1})
+        wrong=Dispatcher([engine("lx",Result(Status.OK,good.url,"320k",60))])
+        self.assertEqual(wrong.resolve(track).status,Status.NO_MATCH)
+        self.assertEqual(wrong.report()[0]["statuses"],{"error":1})
+
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"
         backup(self.db,directory)
