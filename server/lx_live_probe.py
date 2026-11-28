@@ -37,9 +37,10 @@ class Broker(socketserver.ThreadingUnixStreamServer):
     daemon_threads=True
     block_on_close=False
 
-    def __init__(self,path, *, allow_http=False, timeout_cap=5):
+    def __init__(self,path, *, allow_http=False, timeout_cap=5, upstream_compare=False):
         self.allow_http=allow_http
         self.timeout_cap=timeout_cap
+        self.upstream_compare=upstream_compare
         self.remaining=24
         self.lock=threading.Lock()
         self.statuses={}
@@ -79,7 +80,7 @@ class Handler(socketserver.StreamRequestHandler):
                 trace={"scheme":scheme,"method":method,"host":host if len(host)<=253 else "invalid","requested_timeout_ms":opts.get("timeout") if type(opts.get("timeout")) in (int,float) else None}
                 with self.server.lock:
                     self.server.request_shapes[key]=self.server.request_shapes.get(key,0)+1
-                value=request_lx(opts,allow_http=self.server.allow_http,timeout_cap=self.server.timeout_cap)
+                value=request_lx(opts,allow_http=self.server.allow_http,timeout_cap=self.server.timeout_cap,redirect_budget=5 if self.server.upstream_compare else 0,upstream_defaults=self.server.upstream_compare)
                 self.server.count("http_"+str(value["statusCode"]))
                 body=value.get("body")
                 shape=type(body).__name__
@@ -168,7 +169,7 @@ def main():
                 p.chmod(0o600)
                 os.chown(p,user.pw_uid,user.pw_gid)
             sock=work/"broker.sock"
-            with Broker(sock,allow_http=os.environ.get('STUDIO_LX_PROBE_HTTP')=='1',timeout_cap=12) as broker:
+            with Broker(sock,allow_http=os.environ.get('STUDIO_LX_PROBE_HTTP')=='1',timeout_cap=12,upstream_compare=os.environ.get('STUDIO_LX_UPSTREAM_COMPARE')=='1') as broker:
                 sock.chmod(0o600)
                 os.chown(sock,user.pw_uid,user.pw_gid)
                 thread=threading.Thread(target=broker.serve_forever,daemon=True)
