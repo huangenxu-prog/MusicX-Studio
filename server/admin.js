@@ -31,7 +31,7 @@ async function edit(){
   if(current!==c)return;
   items=data;render();
 }
-function visible(){const q=$('search').value.trim().toLowerCase();return items.filter(x=>(!$('filter').value||x.source===$('filter').value)&&(x.title+' '+x.artist).toLowerCase().includes(q));}
+function visible(){const q=$('search').value.trim().toLowerCase();return items.filter(x=>(!$('filter').value||x.platforms.includes($('filter').value))&&(x.title+' '+x.artist).toLowerCase().includes(q));}
 function setChoice(id,state){
   const prev=choices.find(x=>x.id===id);
   if(prev && state)prev.state=state;
@@ -44,7 +44,7 @@ function render(){
   const rows=document.createDocumentFragment();
   for(const x of result){
     const row=document.createElement('div'),label=document.createElement('span'),sel=document.createElement('select');
-    label.className='label';label.textContent=x.title+' '+(x.artist||'')+' · '+platforms[x.source];row.append(label,sel);
+    label.className='label';label.textContent=x.title+' '+(x.artist||'')+' · '+x.platforms.map(p=>platforms[p]).join(' / ');row.append(label,sel);
     option(sel,'','未选');for(const [k,v] of Object.entries(labels))option(sel,k,v);
     sel.value=choices.find(c=>c.id===x.id)?.state||'';
     sel.onchange=()=>{setChoice(x.id,sel.value);render();};

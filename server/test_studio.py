@@ -47,7 +47,9 @@ class StudioTest(unittest.TestCase):
                 db.execute("UPDATE section SET draft=? WHERE id='new'",(c.dump(cfg),))
                 c.release(db,manual=True)
             collect([song("wy","4",title="其他")])
-            with db:c.release(db)
+            with db:
+                db.execute("UPDATE refreshed SET updated=0")
+                c.release(db)
             public=self.client.get("/api/v1/home").json()
             self.assertEqual(next(s for s in public["sections"] if s["id"]=="new")["items"][0]["sourceID"],"1")
         with self.assertRaises(ValueError),db:c.ingest(db,"wy","new",[])
@@ -56,6 +58,31 @@ class StudioTest(unittest.TestCase):
         res=self.client.get("/api/v1/home")
         self.assertEqual(self.client.get("/api/v1/home",headers={"If-None-Match":res.headers["etag"]}).status_code,304)
         self.assertGreater(res.json()["revision"],1)
+
+    def test_draft_isolation_order_exclusion_and_schedule(self):
+        db=self.db
+        def replace(items):
+            with db:c.ingest(db,"wy","new",[dict(source="wy",sourceID="c",kind="chart",title="榜",tracks=items)])
+        replace([song("wy",str(i),title=str(i)) for i in range(3)])
+        cfg=c.defaults("new",0)
+        a,b,d=list(c.pool(db,cfg))
+        cfg.update(mode="mixed",choices=[dict(id=d,state="pin"),dict(id=a,state="exclude")])
+        with db:
+            db.execute("UPDATE section SET draft=? WHERE id='new'",(c.dump(cfg),))
+            c.release(db)
+        def visible():
+            body=self.client.get("/api/v1/home").json()["sections"]
+            return [x["title"] for x in next(s for s in body if s["id"]=="new")["items"]]
+        self.assertEqual(visible(),["0","1","2"])
+        with db:c.release(db,manual=True)
+        self.assertEqual(visible(),["2","1"])
+        replace([song("wy","4",title="4")])
+        with db:c.release(db)
+        self.assertEqual(visible(),["2","1"])
+        with db:
+            db.execute("UPDATE refreshed SET updated=0")
+            c.release(db)
+        self.assertEqual(visible(),["2","4"])
 
     def test_admin_http(self):
         api=self.client
@@ -73,6 +100,21 @@ class StudioTest(unittest.TestCase):
         self.assertIn("夜间",[x["name"] for x in api.get("/api/v1/home").json()["sections"]])
         self.assertEqual(api.post("/admin/rollback/999").status_code,404)
         self.assertEqual(api.post("/api/v1/home").status_code,405)
+
+    def test_immutable_membership_rollback(self):
+        def publish(title):
+            with self.db:
+                c.ingest(self.db,"wy","hot",[dict(source="wy",sourceID="c",kind="chart",title="榜",tracks=[song("wy",title,title=title)])])
+                c.release(self.db,manual=True)
+            return self.client.get("/api/v1/home").json()
+        def key(feed):
+            return next(s for s in feed["sections"] if s["type"]=="charts")["items"][0]["detailID"]
+        old=publish("old")
+        new=publish("new")
+        self.assertNotEqual(key(old),key(new))
+        self.assertEqual(self.client.get("/api/v1/items/"+key(old)).json()[0]["title"],"old")
+        with self.db:c.rollback(self.db,old["revision"])
+        self.assertEqual(key(self.client.get("/api/v1/home").json()),key(old))
 
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"

@@ -107,9 +107,9 @@ def main():
     parser.add_argument("path",nargs="?")
     args=parser.parse_args()
     if args.command=="auth":
-        password=getpass.getpass("管理员密码（至少 14 位）: ")
-        if len(password)<14 or password!=getpass.getpass("再次输入: "):
-            raise SystemExit("密码过短或不一致")
+        password=getpass.getpass("管理员密码（至少 14 个可打印 ASCII 字符）: ")
+        if len(password)<14 or not password.isascii() or not password.isprintable() or password!=getpass.getpass("再次输入: "):
+            raise SystemExit("密码格式不符或两次输入不一致")
         salt=secrets.token_bytes(16)
         print("STUDIO_AUTH="+salt.hex()+"."+hashlib.scrypt(password.encode(),salt=salt,n=16384,r=8,p=1).hex())
         return

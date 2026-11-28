@@ -69,10 +69,11 @@ def home(req:Request):
 
 @app.get("/api/v1/items/{rid}")
 def detail(rid:str):
-    if len(rid)!=32:
+    if len(rid) not in (32,64):
         raise HTTPException(404)
     with database() as db:
-        row=db.execute("SELECT body FROM detail WHERE id=?",(rid,)).fetchone()
+        row=db.execute("SELECT body FROM membership WHERE id=?" if len(rid)==64 else
+                       "SELECT body FROM detail WHERE id=?",(rid,)).fetchone()
     if not row or not row[0]:
         raise HTTPException(404,"曲目尚未就绪")
     return Response(row[0],media_type="application/json",headers={"Cache-Control":"public,max-age=600"})
@@ -112,7 +113,9 @@ def candidates(key:str):
         for rid in ids:
             item=cat.materialize(db,rid,c["platforms"] or cat.PLATFORMS)
             if item:
-                result.append({k:item.get(k) for k in ["id","title","artist","kind","source"]})
+                entry={k:item.get(k) for k in ["id","title","artist","kind","source"]}
+                entry["platforms"]=[r[0] for r in db.execute("SELECT platform FROM variant WHERE rid=? ORDER BY platform",(rid,))]
+                result.append(entry)
         return result
 
 

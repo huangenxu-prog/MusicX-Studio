@@ -50,6 +50,7 @@ def init(db):
     CREATE TABLE IF NOT EXISTS health(platform TEXT,feed TEXT,attempt INTEGER,success INTEGER,error TEXT,
       PRIMARY KEY(platform,feed));
     CREATE TABLE IF NOT EXISTS refreshed(id TEXT PRIMARY KEY,updated INTEGER);
+    CREATE TABLE IF NOT EXISTS membership(id TEXT PRIMARY KEY,body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS detail(id TEXT PRIMARY KEY,checked INTEGER,body TEXT);
     CREATE TABLE IF NOT EXISTS release(id INTEGER PRIMARY KEY AUTOINCREMENT,created INTEGER,body TEXT,config TEXT);
     """)
@@ -174,6 +175,16 @@ def release(db,manual=False):
                 db.execute("INSERT OR REPLACE INTO refreshed VALUES(?,?)",(c["id"],now))
     if manual:
         db.execute("UPDATE section SET active=draft")
+    # Keep large chart/album memberships out of the mobile home response.
+    for section in body:
+        for item in section["items"]:
+            tracks=item.pop("tracks",None)
+            if tracks:
+                payload=dump(tracks)
+                key=hashlib.sha256(payload.encode()).hexdigest()
+                db.execute("INSERT OR IGNORE INTO membership VALUES(?,?)",(key,payload))
+                item["detailID"]=key
+                item["trackCount"]=len(tracks)
     raw=dump(body)
     if previous and raw==previous[0] and dump(config)==previous[1]:
         return
