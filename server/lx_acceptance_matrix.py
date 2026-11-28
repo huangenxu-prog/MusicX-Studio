@@ -63,7 +63,7 @@ def select_sample(catalog,cache,platform,requested=None):
         candidates=[x for x in candidates if x[0]==requested]
     if platform=="wy":
         candidates.sort(key=lambda x:(x[0]!="3460493895","128k" not in x[1]["types"],x[0]))
-        for original,info,item in candidates[:5]:
+        for original,info,item in candidates[:20]:
             if not re.fullmatch(r"[1-9][0-9]{0,18}",original):
                 continue
             try:
@@ -101,7 +101,7 @@ def run(platforms, ids):
                 totals[status]+=1
                 # Do not expose URLs, tokens, script contents or upstream bodies.
                 print(json.dumps({"source":meta["name"],"platform":platform,"status":status,
-                                  "failure":result.get("failure"),"ms":result.get("ms"),
+                                  "failure":result.get("failure"),"scheme":result.get("scheme"),"ms":result.get("ms"),
                                   "broker":result.get("broker_statuses",{})},ensure_ascii=False),flush=True)
     print("ACCEPTANCE_SUMMARY "+json.dumps({"sources":len(configured),"enabled_pairs":sum(totals.values()),
         "statuses":dict(totals),"device_playback_verified":0},ensure_ascii=False),flush=True)

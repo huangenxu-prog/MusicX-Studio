@@ -138,7 +138,7 @@ def resolve_script(body, meta, info, platform, quality="128k", *, bundle=None):
             file.chmod(0o600)
             os.chown(file,user.pw_uid,user.pw_gid)
         sock=work/"broker.sock"
-        with Broker(sock) as broker:
+        with Broker(sock,timeout_cap=8,upstream_compare=True) as broker:
             sock.chmod(0o600)
             os.chown(sock,user.pw_uid,user.pw_gid)
             thread=threading.Thread(target=broker.serve_forever,daemon=True)
@@ -146,8 +146,8 @@ def resolve_script(body, meta, info, platform, quality="128k", *, bundle=None):
             try:
                 proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
                     input=json.dumps({"name":meta["name"],"source":platform,"quality":quality,
-                                      "musicInfo":info,"returnURL":True}),
-                    text=True,capture_output=True,timeout=20,cwd=work,
+                                      "musicInfo":info,"returnURL":True,"compatibilityProbe":True}),
+                    text=True,capture_output=True,timeout=28,cwd=work,
                     env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                 result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
             except subprocess.TimeoutExpired:
@@ -161,12 +161,16 @@ def resolve_script(body, meta, info, platform, quality="128k", *, bundle=None):
     return result
 
 def check_candidate(result):
-    """Verify the original HTTPS URL with a pinned HEAD request, no audio GET."""
+    """Check HTTPS transport with HEAD only; never fetch plaintext media."""
     url=result.get("url")
     if result.get("status")!="candidate" or not isinstance(url,str):
         return False
     try:
-        head=request_lx({"url":url,"method":"HEAD"})
+        u=urlsplit(url)
+        if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.port not in (None,80 if u.scheme=="http" else 443) or u.fragment:
+            return False
+        target=urlunsplit(("https",u.hostname,u.path,u.query,"")) if u.scheme=="http" else url
+        head=request_lx({"url":target,"method":"HEAD"},redirect_budget=3,upstream_defaults=True)
         return head["statusCode"]==200 and head["headers"].get("content-type","").split(";",1)[0].lower().startswith("audio/")
     except (OSError,ValueError,TypeError,KeyError,AttributeError,RejectedResponse):
         return False
