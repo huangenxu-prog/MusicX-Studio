@@ -6,6 +6,7 @@ on:
       - 'server/lx_local_worker.py'
       - 'server/lx_dispatch.py'
       - 'server/deploy_lx_multi.sh'
+      - 'server/deploy_lx_bundled.sh'
       - 'server/lx_live_probe.py'
       - 'server/lx_request_adapter.py'
       - 'server/deploy_lx_playback.sh'
@@ -23,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m compileall -q server
-      - run: bash -n server/deploy_lx_playback.sh && bash -n server/deploy_lx_multi.sh
+      - run: bash -n server/deploy_lx_playback.sh && bash -n server/deploy_lx_multi.sh && bash -n server/deploy_lx_bundled.sh
       - run: node --check lx-engine/probe-live.mjs
       - name: Local API socket contract and native authorization gate
         run: |
@@ -79,4 +80,26 @@ jobs:
           assert first_verified(["error","bad"],resolve,lambda r:False) is None
           assert first_verified([],resolve,lambda r:True) is None
           print("Platform filter, disabled source exclusion, concurrent winner and failure fallback passed")
+          PY
+      - name: Bundled source inventory and dispatch capacity
+        run: |
+          python3 - <<'PY'
+          import json,sqlite3,tempfile
+          from pathlib import Path
+          from server.lx_dispatch import bundled_sources,eligible_sources,first_verified
+          entries=json.loads(Path("MusicX/Resources/BundledLXSources.json").read_text())
+          with tempfile.TemporaryDirectory() as tmp:
+              p=Path(tmp)/"inventory.db"
+              with sqlite3.connect(p) as db:
+                  db.execute("CREATE TABLE preference(id TEXT,metadata TEXT)")
+                  db.execute("CREATE TABLE source(fingerprint TEXT,metadata TEXT)")
+                  db.execute("CREATE TABLE script(fingerprint TEXT,body BLOB)")
+                  for entry in entries:
+                      db.execute("INSERT INTO preference VALUES (?,?)",(entry["id"],json.dumps({"id":entry["id"],"requested_platforms":["wy"]})))
+              sources=bundled_sources(p)
+              assert len(sources)==4
+              assert eligible_sources(p,list(sources),"wy")==list(sources)
+              assert eligible_sources(p,list(sources),"kw")==[]
+          assert first_verified(list(range(10)),lambda x:{"x":x} if x==9 else None,lambda r:True,budget=2)=={"x":9}
+          print("Bundled source hashes, preferences and ten-source dispatch passed")
           PY
