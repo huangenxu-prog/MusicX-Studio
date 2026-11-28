@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'server/lx_local_worker.py'
+      - 'server/lx_dispatch.py'
+      - 'server/deploy_lx_multi.sh'
       - 'server/lx_live_probe.py'
       - 'server/lx_request_adapter.py'
       - 'server/deploy_lx_playback.sh'
@@ -21,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m compileall -q server
-      - run: bash -n server/deploy_lx_playback.sh
+      - run: bash -n server/deploy_lx_playback.sh && bash -n server/deploy_lx_multi.sh
       - run: node --check lx-engine/probe-live.mjs
       - name: Local API socket contract and native authorization gate
         run: |
@@ -50,4 +52,31 @@ jobs:
                       t.join()
           assert resolve_local("42",path) is None
           print("Local API response, authorization gate, HEAD failure and missing worker passed")
+          PY
+      - name: Multi-source scheduling and platform filtering
+        run: |
+          python3 - <<'PY'
+          import json, sqlite3, tempfile, time
+          from pathlib import Path
+          from server.lx_dispatch import eligible_sources, first_verified
+          with tempfile.TemporaryDirectory() as tmp:
+              p=Path(tmp)/"inventory.db"
+              with sqlite3.connect(p) as db:
+                  db.execute("CREATE TABLE source(fingerprint TEXT,metadata TEXT)")
+                  db.execute("CREATE TABLE script(fingerprint TEXT,body BLOB)")
+                  for fp,platforms,enabled in [("a",["wy"],True),("b",["kw"],True),("c",["wy"],False),("d",["wy"],True)]:
+                      db.execute("INSERT INTO source VALUES (?,?)",(fp,json.dumps({"requested_platforms":platforms,"requested_enabled":enabled})))
+                      db.execute("INSERT INTO script VALUES (?,?)",(fp,b"fixture"))
+              assert eligible_sources(p,["d","c","b","a","missing"],"wy")==["d","a"]
+              assert eligible_sources(p,["d","c","b","a"],"kw")==["b"]
+          def resolve(fp):
+              if fp=="error":raise OSError()
+              if fp=="slow":time.sleep(.5)
+              return {"source":fp}
+          start=time.monotonic()
+          assert first_verified(["slow","error","fast"],resolve,lambda r:r["source"]=="fast",budget=2)=={"source":"fast"}
+          assert time.monotonic()-start<.5
+          assert first_verified(["error","bad"],resolve,lambda r:False) is None
+          assert first_verified([],resolve,lambda r:True) is None
+          print("Platform filter, disabled source exclusion, concurrent winner and failure fallback passed")
           PY
