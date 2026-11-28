@@ -1,6 +1,11 @@
 """Local LX playback worker. Native-authorized NetEase tracks only for initial rollout."""
 import hashlib,json,os,pathlib,pwd,shutil,socketserver,sqlite3,subprocess,tempfile,threading,socket,sys,grp
 from urllib.parse import urlsplit, urlunsplit
+from time import monotonic
+
+def event(stage, **fields):
+    print(json.dumps({'lx_stage':stage,**fields},ensure_ascii=False),flush=True)
+
 from .lx_live_probe import Broker, music_info
 from .lx_dispatch import eligible_sources, first_verified
 from .playback import authorized_url, verify_https
@@ -16,11 +21,15 @@ def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16):
         raise SystemExit("Node executable not found")
     with sqlite3.connect(pathlib.Path(db).resolve().as_uri()+"?mode=ro",uri=True) as conn:
         row=conn.execute("SELECT source.metadata,script.body FROM source JOIN script USING(fingerprint) WHERE fingerprint=?",(fingerprint,)).fetchone()
-    if not row:return None
+    if not row:
+        event("source_missing", fingerprint=fingerprint[:12])
+        return None
     raw,body=row
     name=json.loads(raw)["name"]
     info=music_info(track_id)
-    if hashlib.sha256(body).hexdigest()!=fingerprint:return None
+    if hashlib.sha256(body).hexdigest()!=fingerprint:
+        event("hash_mismatch", fingerprint=fingerprint[:12])
+        return None
     with tempfile.TemporaryDirectory(prefix="studio-live-") as tmp:
         work=pathlib.Path(tmp)
         work.chmod(0o711)
@@ -49,33 +58,58 @@ def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16):
             with broker.lock:
                 result["broker_statuses"]=dict(broker.statuses)
 
+    event("source_result",fingerprint=fingerprint[:12],status=result.get("status"),failure=result.get("failure"),exit=result.get("exit"),broker=result.get("broker_statuses"),ms=result.get("ms"))
     if result.get("status")!="candidate":return None
     url=result.get("url")
-    if not isinstance(url,str):return None
+    if not isinstance(url,str):
+        event("candidate_invalid",fingerprint=fingerprint[:12])
+        return None
     u=urlsplit(url)
-    if u.scheme not in ("http","https") or u.username or u.password or u.port not in (None,80 if u.scheme=="http" else 443) or not (u.hostname or "").endswith((".music.126.net",".music.163.com")):return None
+    if u.scheme not in ("http","https") or u.username or u.password or u.port not in (None,80 if u.scheme=="http" else 443) or not (u.hostname or "").endswith((".music.126.net",".music.163.com")):
+        event("candidate_rejected",fingerprint=fingerprint[:12])
+        return None
     url=urlunsplit(("https",u.hostname,u.path,u.query,""))
     return {"url":url,"resolved_source":"wy","track_id":track_id,"provider":"studio-lx","source_name":name,"bitrate":128000,"expires_in":30}
+
+def logged_verify(result):
+    try:
+        ok=verify_https(result)
+        event("head_check",ok=bool(ok))
+        return ok
+    except Exception as exc:
+        event("head_check",ok=False,error=type(exc).__name__)
+        return False
 
 class LocalHandler(socketserver.StreamRequestHandler):
     def handle(self):
         self.request.settimeout(3)
         result=None
+        started=monotonic()
+        stage="request"
         try:
             raw=self.rfile.readline(1025)
             song=json.loads(raw)["track_id"]
             if not isinstance(song,str) or not song.isascii() or not song.isdecimal() or not 1<=len(song)<=19:raise ValueError()
             # Do not treat an entitlement denial as a reason to try another provider.
-            if authorized_url(native_request(song),song):
+            stage="native_check"
+            native=native_request(song)
+            authorized=authorized_url(native,song)
+            row=next((r for r in native.get("data",[]) if str(r.get("id"))==song),{}) if isinstance(native,dict) else {}
+            event("native_check",allowed=bool(authorized),code=row.get("code") if type(row.get("code")) is int else None,fee=row.get("fee") if type(row.get("fee")) is int else None)
+            if authorized:
+                stage="dispatch"
                 fingerprints=getattr(self.server,"fingerprints",())
                 if fingerprints:
                     sources=eligible_sources(self.server.db,fingerprints,"wy")
-                    result=first_verified(sources,lambda fp: resolve_one(self.server.db,self.server.bundle,song,fp,timeout=9),verify_https)
+                    event("dispatch",sources=[fp[:12] for fp in sources])
+                    result=first_verified(sources,lambda fp: resolve_one(self.server.db,self.server.bundle,song,fp,timeout=9),logged_verify)
                 else:
                     result=resolve_one(self.server.db,self.server.bundle,song,self.server.fingerprint)
-                    if result and not verify_https(result):result=None
-        except Exception:
+                    if result and not logged_verify(result):result=None
+        except Exception as exc:
+            event("request_error",phase=stage,error=type(exc).__name__)
             result=None
+        event("request_done",ok=bool(result),ms=round((monotonic()-started)*1000))
         try:self.wfile.write(json.dumps(result).encode()+b"\n")
         except OSError:pass
 
