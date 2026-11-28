@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Run as root from the checked-out Studio repository.
+[[ $(id -u) == 0 && -d server/deploy ]] || { echo '请在项目根目录使用 sudo bash server/deploy/install.sh'; exit 1; }
+read -rp '已解析到本机的域名: ' domain
+[[ $domain =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ && $domain == *.* ]] || exit 1
+apt-get update
+apt-get install -y python3-venv nginx certbot python3-certbot-nginx
+id musicxstudio >/dev/null 2>&1 || useradd --system --home-dir /var/lib/musicxstudio --shell /usr/sbin/nologin musicxstudio
+install -d -m 0750 -o musicxstudio -g musicxstudio /var/lib/musicxstudio
+install -d /opt/musicxstudio/server
+install -m 0644 server/*.py server/admin.* /opt/musicxstudio/server/
+python3 -m venv /opt/musicxstudio/venv
+/opt/musicxstudio/venv/bin/pip install -r server/requirements.txt
+if [[ ! -s /etc/musicxstudio.env ]]; then
+  (umask 077; python3 -m server.worker auth > /etc/musicxstudio.env)
+fi
+cat >/etc/systemd/system/musicxstudio.service <<'UNIT'
+[Unit]
+Description=MusicX Studio content API
+After=network.target
+[Service]
+User=musicxstudio
+WorkingDirectory=/opt/musicxstudio
+Environment=STUDIO_DB=/var/lib/musicxstudio/studio.db
+EnvironmentFile=/etc/musicxstudio.env
+ExecStartPre=/opt/musicxstudio/venv/bin/python -m server.worker init
+ExecStart=/opt/musicxstudio/venv/bin/uvicorn server.app:app --host 127.0.0.1 --port 8734 --no-access-log
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/musicxstudio
+PrivateTmp=yes
+MemoryMax=384M
+[Install]
+WantedBy=multi-user.target
+UNIT
+cat >/etc/systemd/system/musicxstudio-update.service <<'UNIT'
+[Unit]
+Description=MusicX Studio catalogue refresh
+After=network-online.target
+[Service]
+Type=oneshot
+User=musicxstudio
+WorkingDirectory=/opt/musicxstudio
+Environment=STUDIO_DB=/var/lib/musicxstudio/studio.db
+ExecStart=/opt/musicxstudio/venv/bin/python -m server.worker tick
+ProtectSystem=strict
+ReadWritePaths=/var/lib/musicxstudio
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=384M
+UNIT
+cat >/etc/systemd/system/musicxstudio-update.timer <<'UNIT'
+[Unit]
+Description=Refresh MusicX Studio due feeds
+[Timer]
+OnBootSec=1min
+OnCalendar=*:0/10
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+cat >/etc/nginx/conf.d/musicxstudio.conf <<NGINX
+limit_req_zone \$binary_remote_addr zone=musicxadmin:1m rate=5r/s;
+server {
+ listen 80;
+ server_name $domain;
+ client_max_body_size 256k;
+ gzip on;
+ gzip_min_length 512;
+ gzip_types application/json application/javascript;
+ location /api/v1/ { proxy_pass http://127.0.0.1:8734; }
+ location /admin { limit_req zone=musicxadmin burst=12 nodelay; proxy_pass http://127.0.0.1:8734; }
+ location / { return 404; }
+}
+NGINX
+# Start the application only after the HTTPS redirect is installed.
+nginx -t
+systemctl reload nginx
+certbot --nginx --redirect -d "$domain"
+systemctl daemon-reload
+systemctl enable --now musicxstudio.service musicxstudio-update.timer
+systemctl restart musicxstudio.service
+systemctl start musicxstudio-update.service

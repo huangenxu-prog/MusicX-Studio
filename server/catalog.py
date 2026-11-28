@@ -50,6 +50,7 @@ def init(db):
       PRIMARY KEY(platform,feed,kind,rid));
     CREATE TABLE IF NOT EXISTS health(platform TEXT,feed TEXT,attempt INTEGER,success INTEGER,error TEXT,
       PRIMARY KEY(platform,feed));
+    CREATE TABLE IF NOT EXISTS detail(id TEXT PRIMARY KEY,checked INTEGER,body TEXT);
     CREATE TABLE IF NOT EXISTS release(id INTEGER PRIMARY KEY AUTOINCREMENT,created INTEGER,body TEXT,config TEXT);
     """)
     for i, kind in enumerate(TYPES):

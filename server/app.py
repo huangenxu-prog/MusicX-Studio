@@ -67,6 +67,17 @@ def home(req:Request):
     return Response('{"schema":1,"revision":'+str(row[0])+',"sections":'+row[1]+'}',media_type="application/json",headers=headers)
 
 
+@app.get("/api/v1/items/{rid}")
+def detail(rid:str):
+    if len(rid)!=32:
+        raise HTTPException(404)
+    with database() as db:
+        row=db.execute("SELECT body FROM detail WHERE id=?",(rid,)).fetchone()
+    if not row or not row[0]:
+        raise HTTPException(404,"曲目尚未就绪")
+    return Response(row[0],media_type="application/json",headers={"Cache-Control":"public,max-age=600"})
+
+
 @app.get("/admin",dependencies=[Depends(admin)])
 def editor():
     return FileResponse(files/"admin.html")

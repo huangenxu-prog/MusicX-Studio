@@ -79,8 +79,7 @@ def board(platform, feed):
                         albumID=str(x.get("albumid") or ""), duration=int(x.get("song_duration") or 0))
                  for x in d["musiclist"][:100]]
     else:
-        d = request("https://mobilecdnbj.kugou.com/api/v3/rank/song", version=9108, ranktype=1,
-                    plat=0, pagesize=100, area_code=1, page=1, rankid=rid, with_res_tag=0, show_portrait_mv=1)
+        d = request("https://mobileservice.kugou.com/api/v3/rank/song", rankid=rid, page=1, pagesize=30)
         title = "酷狗 TOP500"
         songs = [entity("kg", "song", x["hash"], x["songname"], names(x["authors"], "author_name"),
                         hash=x["hash"], album=x.get("remark"), albumID=str(x.get("album_id") or ""),
@@ -108,3 +107,24 @@ def collect(platform, feed):
         items = request(WY+"playlist/list", cat=SCENES[feed], order="hot", limit=20)["playlists"]
     return [entity("wy", "playlist", x["id"], x["name"], cover=x.get("picUrl") or x.get("coverImgUrl"))
             for x in items]
+
+
+def members(item):
+    """Resolve catalogue membership by upstream ID, only for published resources."""
+    if item["source"]!="wy":
+        raise ValueError("unsupported membership")
+    kind,rid=item["kind"],item["sourceID"]
+    if kind=="artist":
+        if not rid.isdecimal():
+            raise ValueError("invalid artist ID")
+        rows=request(WY+"artist/"+rid)["hotSongs"]
+    else:
+        if kind=="category":
+            lists=request(WY+"playlist/list",cat=rid,order="hot",limit=1)["playlists"]
+            rid=lists[0]["id"] if lists else None
+        elif kind!="playlist":
+            raise ValueError("unsupported kind")
+        if not rid:
+            raise ValueError("empty category")
+        rows=request(WY+"playlist/detail",id=rid)["result"]["tracks"]
+    return [wy_song(x) for x in rows[:80]]
