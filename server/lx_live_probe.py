@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import urlsplit, urlunsplit
 from .lx_request_adapter import request_lx
 from .lx_metadata_response import RejectedResponse
@@ -43,6 +44,7 @@ class Broker(socketserver.ThreadingUnixStreamServer):
         self.statuses={}
         self.response_shapes={}
         self.request_shapes={}
+        self.trace=[]
         super().__init__(str(path),Handler)
 
     def count(self,key):
@@ -55,6 +57,8 @@ class Handler(socketserver.StreamRequestHandler):
         with self.server.lock:
             allowed=self.server.remaining>0
             if allowed:self.server.remaining-=1
+        started=time.monotonic()
+        trace={}
         result={"ok":False,"error":"request_limit"}
         if allowed:
             try:
@@ -69,6 +73,9 @@ class Handler(socketserver.StreamRequestHandler):
                 method=str(opts.get("method") or "GET").upper()
                 method=method if method in ("GET","POST","HEAD","PUT","PATCH","DELETE","OPTIONS") else "other"
                 key=scheme+":"+method
+                parsed=urlsplit(str(opts.get("url","")))
+                host=parsed.hostname or ""
+                trace={"scheme":scheme,"method":method,"host":host if len(host)<=253 else "invalid"}
                 with self.server.lock:
                     self.server.request_shapes[key]=self.server.request_shapes.get(key,0)+1
                 value=request_lx(opts,allow_http=self.server.allow_http)
@@ -81,6 +88,7 @@ class Handler(socketserver.StreamRequestHandler):
                         shape+=":code="+str(code)
                 with self.server.lock:
                     self.server.response_shapes[shape]=self.server.response_shapes.get(shape,0)+1
+                trace.update(status=value["statusCode"],shape=shape)
                 result={"ok":True,"result":value}
             except RejectedResponse as exc:
                 # These messages are fixed local policy categories, not upstream response content.
@@ -95,6 +103,10 @@ class Handler(socketserver.StreamRequestHandler):
                 result={"ok":False,"error":"broker_error"}
         if not result["ok"]:
             self.server.count(result["error"])
+            trace["error"]=result["error"]
+        trace["ms"]=round((time.monotonic()-started)*1000)
+        with self.server.lock:
+            self.server.trace.append(trace)
         try:
             self.wfile.write(json.dumps(result,ensure_ascii=False).encode()+b"\n")
         except OSError:
@@ -167,6 +179,8 @@ def main():
                     result["broker_statuses"]=dict(broker.statuses)
                     result["response_shapes"]=dict(broker.response_shapes)
                     result["request_shapes"]=dict(broker.request_shapes)
+                    if os.environ.get("STUDIO_LX_PROBE_TRACE")=="1":
+                        result["request_trace"]=list(broker.trace)
             url=result.pop("url",None)
             if result.get("status")=="candidate" and url:
                 try:
