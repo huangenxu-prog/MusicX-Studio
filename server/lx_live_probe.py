@@ -114,6 +114,64 @@ class Handler(socketserver.StreamRequestHandler):
         except OSError:
             pass
 
+
+def resolve_script(body, meta, info, platform, quality="128k", *, bundle=None):
+    """Reuse the LX preload and isolated metadata broker; never fetch media."""
+    if os.geteuid()!=0:
+        raise PermissionError("isolated worker requires root supervisor")
+    if hashlib.sha256(body).hexdigest()!=meta["fingerprint"]:
+        return {"status":"hash_mismatch"}
+    root=pathlib.Path(__file__).resolve().parent.parent
+    bundle=pathlib.Path(bundle or "/opt/musicxstudio/lx/engine.js")
+    user=pwd.getpwnam("nobody")
+    node=shutil.which("node")
+    if not node:
+        raise RuntimeError("Node executable not found")
+    runuser=shutil.which("runuser") or "/usr/sbin/runuser"
+    unshare=shutil.which("unshare") or "/usr/bin/unshare"
+    with tempfile.TemporaryDirectory(prefix="studio-live-") as tmp:
+        work=pathlib.Path(tmp)
+        work.chmod(0o711)
+        for name,data in [("bundle.js",bundle.read_bytes()),("probe.mjs",(root/"lx-engine/probe-live.mjs").read_bytes()),("source.js",body)]:
+            file=work/name
+            file.write_bytes(data)
+            file.chmod(0o600)
+            os.chown(file,user.pw_uid,user.pw_gid)
+        sock=work/"broker.sock"
+        with Broker(sock) as broker:
+            sock.chmod(0o600)
+            os.chown(sock,user.pw_uid,user.pw_gid)
+            thread=threading.Thread(target=broker.serve_forever,daemon=True)
+            thread.start()
+            try:
+                proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
+                    input=json.dumps({"name":meta["name"],"source":platform,"quality":quality,
+                                      "musicInfo":info,"returnURL":True}),
+                    text=True,capture_output=True,timeout=20,cwd=work,
+                    env={"PATH":os.defpath,"LANG":"C.UTF-8"})
+                result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
+            except subprocess.TimeoutExpired:
+                result={"status":"timeout"}
+            except (OSError,ValueError):
+                result={"status":"worker_failed"}
+            finally:
+                broker.shutdown()
+            with broker.lock:
+                result["broker_statuses"]=dict(broker.statuses)
+    return result
+
+def check_candidate(result):
+    """Verify the original HTTPS URL with a pinned HEAD request, no audio GET."""
+    url=result.get("url")
+    if result.get("status")!="candidate" or not isinstance(url,str):
+        return False
+    try:
+        head=request_lx({"url":url,"method":"HEAD"})
+        return head["statusCode"]==200 and head["headers"].get("content-type","").split(";",1)[0].lower().startswith("audio/")
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,RejectedResponse):
+        return False
+
+
 def main():
     if os.geteuid()!=0:
         raise SystemExit("Run as root to isolate the diagnostic worker")

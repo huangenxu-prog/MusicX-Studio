@@ -1,98 +1,133 @@
-"""Nine-source/four-platform acceptance matrix.
+"""Acceptance of configured LX sources. Reuses the existing isolated resolver.
 
-Consume the official initialization matrix. For each declared pair, test an
-explicitly authorized provider/track from the local approved manifest, if
-available. Never try arbitrary commercial tracks or change production.
-HEAD only; actual playback remains an iOS acceptance criterion.
+Read-only inventory/catalogue. No duplicate provider manifest, no modified
+scripts, no media GET, no signed URLs in logs. Source/platform preferences
+are the same as the mobile configuration. HEAD is not device playback.
 """
+import argparse
 import hashlib
 import json
-import os
-import sys
+import re
+import sqlite3
+from collections import Counter
 from pathlib import Path
-from .engine_contract import Status, Track
-from .lx_approved_engine import ApprovedLXEngine
-from .playback import verify_https
+from contextlib import closing
 
+from .lx_dispatch import bundled_sources
+from .lx_live_probe import resolve_script, check_candidate
+from .lx_metadata_integration import enrich
+from .lx_metadata_collect import CACHE, CATALOG
+from .playback import authorized_url
+from .playback_probe import native_request
+
+INVENTORY=Path("/var/lib/musicxstudio/lx-private/inventory.db")
 PLATFORMS=("wy","tx","kw","kg")
 
-def manifest_path():
-    value=os.environ.get("STUDIO_APPROVED_LX_MANIFEST")
-    if value:
-        return Path(value)
-    env=Path("/etc/musicxstudio.env")
-    if env.is_file():
-        for line in env.read_text().splitlines():
-            if line.startswith("STUDIO_APPROVED_LX_MANIFEST="):
-                return Path(line.split("=",1)[1].strip().strip("'"+chr(34)))
-    return None
+def read_only(path):
+    return sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True,timeout=5)
 
-def load_providers():
-    path=manifest_path()
-    if not path:
-        return {}
-    cfg=json.loads(path.read_text())
-    result={}
-    for row in cfg["providers"]:
-        script=Path(row["script"]).read_bytes()
-        policy=json.loads(Path(row["policy"]).read_text())
-        if hashlib.sha256(script).hexdigest()!=policy["script_sha256"]:
+def sources():
+    with closing(read_only(INVENTORY)) as db:
+        rows={fp:(json.loads(meta),body) for fp,meta,body in db.execute(
+            "SELECT source.fingerprint,source.metadata,script.body FROM source JOIN script USING(fingerprint)")}
+    rows.update(bundled_sources(INVENTORY))
+    result=[]
+    for fp,(meta,body) in rows.items():
+        enabled=[p for p in PLATFORMS if p in meta.get("requested_platforms",[])]
+        if not enabled or meta.get("requested_enabled",True) is False:
             continue
-        sid=hashlib.md5(script.decode("utf-8").strip().encode("utf-8")).hexdigest()
-        engine=ApprovedLXEngine(row["name"],cfg["runner"],cfg["bundle"],row["script"],row["policy"])
-        result[sid]=(engine,policy)
+        if hashlib.sha256(body).hexdigest()!=fp:
+            raise ValueError("Configured script hash mismatch")
+        result.append((dict(meta,fingerprint=fp),body,enabled))
     return result
 
-def run(matrix, providers):
-    if len(matrix)!=9 or len({r["id"] for r in matrix})!=9:
-        raise ValueError("expected nine distinct sources")
-    totals={}
-    enabled_pairs=0
-    for row in matrix:
-        result={}
-        requested=row["requested"]
-        if len(requested)!=len(set(requested)) or not set(requested).issubset(PLATFORMS) or set(row["platforms"])!=set(requested):
-            raise ValueError("invalid saved platform scope")
-        enabled_pairs+=len(requested)
-        for platform in requested:
-            cell=row["platforms"][platform]
-            if not isinstance(cell,dict) or cell.get("status")!="declared":
-                status=cell if isinstance(cell,str) else "not_declared"
-            elif row["id"] not in providers:
-                status="awaiting_authorized_provider"
-            else:
-                engine,policy=providers[row["id"]]
-                samples=[]
-                for key,grant in policy.get("tracks",{}).items():
-                    p,sep,song=key.partition(":")
-                    if sep and p==platform and song:
-                        qualities=[q for q in ("128k","320k","flac","flac24bit")
-                                   if q in grant.get("qualities",[]) and q in cell["qualities"]]
-                        if qualities:
-                            samples.append((song,qualities[0]))
-                if not samples:
-                    status="awaiting_authorized_sample"
+def select_sample(catalog,cache,platform,requested=None):
+    rows=catalog.execute("SELECT original,payload FROM variant WHERE platform=? AND kind='song' ORDER BY original",(platform,))
+    candidates=[]
+    for original,payload in rows:
+        original=str(original)
+        if requested is not None and original!=requested:
+            continue
+        item=json.loads(payload)
+        info,hit=enrich(platform,original,item,cache)
+        if platform=="tx" and not (info.get("songId") and info.get("strMediaMid")):
+            continue
+        if platform=="kg" and not info.get("hash"):
+            continue
+        if not info.get("name") or not info.get("singer"):
+            continue
+        # Retain the existing source identity; never search for a substitute
+        # version or retry an explicitly denied track through another source.
+        candidates.append((original,info,item))
+    if requested is not None:
+        candidates=[x for x in candidates if x[0]==requested]
+    if platform=="wy":
+        candidates.sort(key=lambda x:(x[0]!="3460493895","128k" not in x[1]["types"],x[0]))
+        for original,info,item in candidates[:5]:
+            if not re.fullmatch(r"[1-9][0-9]{0,18}",original):
+                continue
+            try:
+                data=native_request(original)
+                if authorized_url(data,original) and not any(
+                    str(row.get("id"))==original and (row.get("freeTrialPrivilege") or {}).get("resConsumable") is False
+                    for row in data.get("data",[])):
+                    return original,info
+            except (OSError,ValueError,TypeError,AttributeError):
+                continue
+        return None
+    # A user-supplied sample ID identifies the track to test using the
+    # configured provider's own access checks. Do not infer rights from size.
+    if requested is None:
+        return None
+    return (candidates[0][0],candidates[0][1]) if candidates else None
+
+def run(platforms, ids):
+    configured=sources()
+    totals=Counter()
+    with closing(read_only(CATALOG)) as catalog, closing(read_only(CACHE)) as cache:
+        for platform in platforms:
+            group=[(meta,body) for meta,body,enabled in configured if platform in enabled]
+            sample=select_sample(catalog,cache,platform,ids.get(platform))
+            print(json.dumps({"platform":platform,"enabled_sources":len(group),
+                              "sample":sample[0] if sample else None},ensure_ascii=False),flush=True)
+            for meta,body in group:
+                if not sample:
+                    result={"status":"no_test_sample"}
                 else:
-                    song,quality=samples[0]
-                    reply=engine.resolve(Track(platform,song,quality=quality))
-                    status=reply.status.value
-                    if reply.status==Status.OK:
-                        try:
-                            status="head_verified" if verify_https({"url":reply.url}) else "head_failed"
-                        except (OSError,ValueError,TypeError,AttributeError):
-                            status="head_failed"
-            result[platform]=status
-            totals[status]=totals.get(status,0)+1
-        print(json.dumps({"source":row["name"],"init":row["initialization"],"playback":result},ensure_ascii=False),flush=True)
-    print("ACCEPTANCE_SUMMARY "+json.dumps({"sources":9,"enabled_pairs":enabled_pairs,"statuses":totals,
-          "device_playback_verified":0},ensure_ascii=False),flush=True)
+                    _,info=sample
+                    result=resolve_script(body,meta,info,platform)
+                    if result.get("status")=="candidate":
+                        result["status"]="head_verified" if check_candidate(result) else "candidate_unverified"
+                status=result.get("status","error")
+                totals[status]+=1
+                # Do not expose URLs, tokens, script contents or upstream bodies.
+                print(json.dumps({"source":meta["name"],"platform":platform,"status":status,
+                                  "failure":result.get("failure"),"ms":result.get("ms"),
+                                  "broker":result.get("broker_statuses",{})},ensure_ascii=False),flush=True)
+    print("ACCEPTANCE_SUMMARY "+json.dumps({"sources":len(configured),"enabled_pairs":sum(totals.values()),
+        "statuses":dict(totals),"device_playback_verified":0},ensure_ascii=False),flush=True)
+
+def self_test():
+    with sqlite3.connect(":memory:") as cat, sqlite3.connect(":memory:") as cache:
+        cat.execute("CREATE TABLE variant(platform,kind,original,payload)")
+        cache.execute("CREATE TABLE metadata(platform,original,fields,checked)")
+        cat.execute("INSERT INTO variant VALUES('tx','song','a',?)",(json.dumps(
+            {"title":"test","artist":"artist","songId":42,"strMediaMid":"mid"}),))
+        assert select_sample(cat,cache,"tx") is None
+        assert select_sample(cat,cache,"tx","a")[0]=="a"
+        assert select_sample(cat,cache,"tx","not-present") is None
+    print("ACCEPTANCE_SELF_TEST_OK")
 
 if __name__=="__main__":
-    matrix=None
-    for line in sys.stdin:
-        print(line.rstrip(),flush=True)
-        if line.startswith("SOURCE_PLATFORM_MATRIX "):
-            matrix=json.loads(line.split(" ",1)[1])
-    if matrix is None:
-        raise SystemExit("Official matrix missing; no playback tests performed")
-    run(matrix,load_providers())
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--platform",choices=PLATFORMS,action="append")
+    parser.add_argument("--wy")
+    parser.add_argument("--tx")
+    parser.add_argument("--kw")
+    parser.add_argument("--kg")
+    parser.add_argument("--self-test",action="store_true")
+    args=parser.parse_args()
+    if args.self_test:
+        self_test()
+    else:
+        run(tuple(dict.fromkeys(args.platform or PLATFORMS)),{p:getattr(args,p) for p in PLATFORMS})
