@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from urllib.parse import urlsplit
 from .lx_request_adapter import request_lx
 from .lx_metadata_response import RejectedResponse
 
@@ -40,6 +41,7 @@ class Broker(socketserver.ThreadingUnixStreamServer):
         self.lock=threading.Lock()
         self.statuses={}
         self.response_shapes={}
+        self.request_shapes={}
         super().__init__(str(path),Handler)
 
     def count(self,key):
@@ -61,6 +63,13 @@ class Handler(socketserver.StreamRequestHandler):
                 opts=json.loads(line)
                 if not isinstance(opts,dict):
                     raise ValueError("request options")
+                scheme=urlsplit(str(opts.get("url",""))).scheme.lower()
+                scheme=scheme if scheme in ("http","https") else "other"
+                method=str(opts.get("method") or "GET").upper()
+                method=method if method in ("GET","POST","HEAD","PUT","PATCH","DELETE","OPTIONS") else "other"
+                key=scheme+":"+method
+                with self.server.lock:
+                    self.server.request_shapes[key]=self.server.request_shapes.get(key,0)+1
                 value=request_lx(opts)
                 self.server.count("http_"+str(value["statusCode"]))
                 body=value.get("body")
@@ -99,11 +108,20 @@ def main():
     db=pathlib.Path(sys.argv[1]).resolve()
     bundle=pathlib.Path(sys.argv[2]).resolve()
     track_id=sys.argv[3]
-    if not track_id.isdecimal():
-        raise SystemExit("Expected a NetEase catalog ID")
+    platform=os.environ.get("STUDIO_LX_PROBE_PLATFORM","wy")
+    if platform not in ("wy","kw","kg","tx"):
+        raise SystemExit("Unsupported catalog platform")
+    if track_id=="auto":
+        path=pathlib.Path(os.environ.get("STUDIO_DB","/var/lib/musicxstudio/studio.db")).resolve()
+        with sqlite3.connect(path.as_uri()+"?mode=ro",uri=True) as conn:
+            row=conn.execute("SELECT original FROM variant WHERE platform=? AND kind='song' ORDER BY original LIMIT 1",(platform,)).fetchone()
+        if not row:raise SystemExit("No catalog sample for platform")
+        track_id=row[0]
+    if not track_id or len(track_id)>256 or (platform=="wy" and not track_id.isdecimal()):
+        raise SystemExit("Invalid catalog ID")
     match=sys.argv[4] if len(sys.argv)==5 else ""
-    info=music_info(track_id)
-    print(json.dumps({"track_id":track_id,"metadata_fields":[k for k,v in info.items() if v]},ensure_ascii=False),flush=True)
+    info=music_info(track_id,platform)
+    print(json.dumps({"platform":platform,"track_id":track_id,"metadata_fields":[k for k,v in info.items() if v]},ensure_ascii=False),flush=True)
     user=pwd.getpwnam("nobody")
     node=shutil.which("node")
     runuser=shutil.which("runuser") or "/usr/sbin/runuser"
@@ -135,7 +153,7 @@ def main():
                 thread.start()
                 try:
                     proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
-                        input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":info,"compatibilityProbe":True}),
+                        input=json.dumps({"name":name,"source":platform,"quality":"128k","musicInfo":info,"compatibilityProbe":True}),
                         text=True,capture_output=True,timeout=26,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                     result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
                 except subprocess.TimeoutExpired:
@@ -147,6 +165,7 @@ def main():
                 with broker.lock:
                     result["broker_statuses"]=dict(broker.statuses)
                     result["response_shapes"]=dict(broker.response_shapes)
+                    result["request_shapes"]=dict(broker.request_shapes)
             print(json.dumps({"name":name,**result},ensure_ascii=False),flush=True)
 
 if __name__=="__main__":
