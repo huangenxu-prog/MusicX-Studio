@@ -278,8 +278,8 @@ private struct BundledLXScript: Decodable {
     let contents: String
 }
 
-/// Optional Studio server resolver. Standard quality only until the server
-/// advertises additional verified qualities.
+/// Optional Studio server resolver. Existing native NetEase contract remains
+/// standard quality; other platforms require a server-authorized exact quality.
 private struct StudioNativeAudioProvider: MusicResourceProvider {
     let identifier = "studio-netease-native"
     let displayName = "Studio 服务端解析"
@@ -289,34 +289,48 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
         let url: URL
         let track_id: String
         let resolved_source: String
-        let bitrate: Int
+        let bitrate: Int?
+        let quality: String?
         let expires_in: Int
     }
 
     func resolve(song: MusicSong, quality: MusicQuality) async throws -> ResolvedMusicResource? {
-        guard song.source == .netease, quality == .standard,
+        let supported: [MusicSource] = [.netease, .qq, .kuwo, .kugou]
+        guard supported.contains(song.source),
+              (song.source != .netease || quality == .standard),
               UserDefaults.standard.bool(forKey: "studioPlaybackEnabled"),
               let raw = UserDefaults.standard.string(forKey: "studioServer"),
               let server = StudioServer(raw, session: session),
-              song.sourceID.range(of: "^[1-9][0-9]{0,18}$", options: .regularExpression) != nil
+              song.sourceID.range(of: song.source == .netease ? "^[1-9][0-9]{0,18}$" : "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil
         else { return nil }
 
-        let endpoint = server.base.appendingPathComponent("api/v1/playback/wy").appendingPathComponent(song.sourceID)
-        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1.5)
+        let endpoint = server.base.appendingPathComponent("api/v1/playback").appendingPathComponent(song.source.rawValue).appendingPathComponent(song.sourceID)
+        guard var target = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
+        if song.source != .netease { target.queryItems = [URLQueryItem(name: "quality", value: quality.rawValue)] }
+        guard let url = target.url else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: song.source == .netease ? 1.5 : 4)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
         try Task.checkCancellation()
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
-        guard reply.track_id == song.sourceID, reply.resolved_source == "wy",
-              reply.bitrate >= 120000, reply.bitrate <= 140000, reply.expires_in > 0,
+        guard reply.track_id == song.sourceID, reply.resolved_source == song.source.rawValue,
+              reply.expires_in > 0, reply.expires_in <= 300,
               let components = URLComponents(url: reply.url, resolvingAgainstBaseURL: false),
               components.scheme?.lowercased() == "https",
               components.user == nil, components.password == nil,
               components.port == nil || components.port == 443,
-              let host = components.host?.lowercased(),
-              host.hasSuffix(".music.126.net") || host.hasSuffix(".music.163.com")
+              let host = components.host?.lowercased(), host != server.base.host?.lowercased(),
+              components.fragment == nil, host.contains("."),
+              !host.hasSuffix(".local"), !host.hasSuffix(".internal"), !host.hasSuffix(".localhost"),
+              host.range(of: "^[0-9.]+$", options: .regularExpression) == nil
         else { return nil }
+        if song.source == .netease {
+            guard let bitrate = reply.bitrate, (120000...140000).contains(bitrate),
+                  host.hasSuffix(".music.126.net") || host.hasSuffix(".music.163.com") else { return nil }
+        } else {
+            guard reply.quality == quality.rawValue else { return nil }
+        }
         return ResolvedMusicResource(url: reply.url, providerID: identifier, providerName: displayName)
     }
 }
@@ -403,6 +417,7 @@ struct MusicResourceEngine {
             ]
         default:
             providers = [
+                StudioNativeAudioProvider(session: session),
                 ImportedLXSourceProvider(excludedScriptIDs: excludingProviderIDs, excludedURLIDs: excludingProviderIDs),
                 CrossPlatformFallbackProvider(session: session, excludedURLIDs: excludingProviderIDs)
             ]

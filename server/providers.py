@@ -53,18 +53,25 @@ def entity(platform, kind, rid, title, artist="", cover=None, **extra):
     return obj
 
 
+def song_metadata(platform, row):
+    # Same extraction logic that passed the isolated four-platform audit.
+    # Import lazily: the collector also uses the catalogue adapters.
+    from .lx_metadata_collect import extract
+    return extract(platform, row)[1]
+
+
 def wy_song(x):
     a = x.get("album") or x.get("al") or {}
     return entity("wy", "song", x["id"], x["name"], names(x.get("artists") or x.get("ar") or []),
                   a.get("picUrl"), album=clean(a.get("name")), albumID=str(a.get("id") or ""),
-                  duration=(x.get("duration") or x.get("dt") or 0) / 1000)
+                  duration=(x.get("duration") or x.get("dt") or 0) / 1000, **song_metadata("wy", x))
 
 
 def kugou_rank(rid):
     d=request(KG+"rank/song",rankid=rid,page=1,pagesize=30)
     return [entity("kg","song",x["audio_id"],x["songname"],names(x["authors"],"author_name"),
                    hash=x["hash"],album=x.get("remark"),albumID=str(x.get("album_id") or ""),
-                   duration=x.get("duration")) for x in d["data"]["info"]]
+                   duration=x.get("duration"), **song_metadata("kg", x)) for x in d["data"]["info"]]
 
 
 def board(platform, feed):
@@ -83,13 +90,13 @@ def board(platform, feed):
             aid = x.get("albummid")
             songs.append(entity("tx", "song", x["songmid"], x["songname"], names(x["singer"]),
                                 f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{aid}.jpg" if aid else None,
-                                album=x.get("albumname"), albumID=aid, duration=x.get("interval")))
+                                album=x.get("albumname"), albumID=aid, duration=x.get("interval"), **song_metadata("tx", x)))
     elif platform == "kw":
         d = request("https://kbangserver.kuwo.cn/ksong.s", **{"from": "pc", "fmt": "json",
                     "pn": 0, "rn": 100, "type": "bang", "data": "content", "id": rid, "show_copyright_off": 0})
         title, cover = d["name"], d.get("pic")
         songs = [entity("kw", "song", x["id"], x["name"], x["artist"], album=x.get("album"),
-                        albumID=str(x.get("albumid") or ""), duration=int(x.get("song_duration") or 0))
+                        albumID=str(x.get("albumid") or ""), duration=int(x.get("song_duration") or 0), **song_metadata("kw", x))
                  for x in d["musiclist"][:100]]
     else:
         title = "酷狗 TOP500" if feed=="hot" else "酷狗 ACG新歌榜"
@@ -171,7 +178,7 @@ def members(item):
             mid=a.get("mid")
             result.append(entity("tx","song",row["mid"],row.get("title") or row["name"],names(row["singer"]),
                                  f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{mid}.jpg" if mid else None,
-                                 album=a.get("name"),albumID=mid,duration=row.get("interval")))
+                                 album=a.get("name"),albumID=mid,duration=row.get("interval"), **song_metadata("tx", row)))
         return result
     if item["source"]=="kw":
         if kind=="category":
@@ -182,7 +189,7 @@ def members(item):
         rows=request("https://nplserver.kuwo.cn/pl.svc",op="getlistinfo",pid=rid,pn=0,rn=50,encode="utf8",
                      keyset="pl2012",identity="kuwo",pcmp4=1,vipver="MUSIC_9.0.5.0_W1",newver=1)["musiclist"]
         return [entity("kw","song",x["id"],x["name"],x["artist"],x.get("albumpic"),
-                       album=x.get("album"),albumID=str(x.get("albumid") or ""),duration=int(x.get("duration") or 0))
+                       album=x.get("album"),albumID=str(x.get("albumid") or ""),duration=int(x.get("duration") or 0), **song_metadata("kw", x))
                 for x in rows]
     if item["source"]=="kg" and kind=="category":
         return kugou_rank(rid)
@@ -193,7 +200,7 @@ def members(item):
             artist,separator,title=x["filename"].partition(" - ")
             if separator and x.get("audio_id") and x.get("hash"):
                 result.append(entity("kg","song",x["audio_id"],title,artist,hash=x["hash"],album=x.get("album_name"),
-                                     albumID=str(x.get("album_id") or ""),duration=x.get("duration")))
+                                     albumID=str(x.get("album_id") or ""),duration=x.get("duration"), **song_metadata("kg", x)))
         return result
     if item["source"]!="wy":
         raise ValueError("unsupported membership")

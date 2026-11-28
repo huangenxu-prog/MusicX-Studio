@@ -230,6 +230,31 @@ def playback(song_id: str):
     return Response(cat.dump(result),media_type="application/json",headers={"Cache-Control":"no-store"})
 
 
+# Unified direct-CDN contract for other platforms. Legacy NetEase route above
+# intentionally remains intact, including its current worker/native fallback.
+from .studio_playback import resolve_approved_track, QUALITIES
+from .engine_contract import Status, valid_result
+
+@app.get("/api/v1/playback/{platform}/{song_id}")
+def platform_playback(platform: str, song_id: str, quality: str = "128k"):
+    if platform not in ("tx","kw","kg") or quality not in QUALITIES:
+        raise HTTPException(422,"无效平台或音质")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song_id):
+        raise HTTPException(422,"无效歌曲 ID")
+    with database() as db:
+        known = db.execute("SELECT 1 FROM variant WHERE platform=? AND kind='song' AND original=?",(platform,song_id)).fetchone()
+    if not known:
+        raise HTTPException(404,"歌曲未收录")
+    result = resolve_approved_track(platform,song_id,quality)
+    if result.status in (Status.ERROR,Status.TIMEOUT):
+        raise HTTPException(503,"解析暂不可用",headers={"Retry-After":"5"})
+    if result.status != Status.OK or result.quality != quality or not valid_result(result):
+        raise HTTPException(404,"当前没有授权播放地址")
+    return Response(cat.dump(dict(url=result.url,track_id=song_id,resolved_source=platform,
+        quality=result.quality,expires_in=result.expires_in,provider="studio-approved")),
+        media_type="application/json",headers={"Cache-Control":"no-store"})
+
+
 # Inert source management, independent of the playback API.
 from .lx_store import PrivateSourceStore
 from .lx_inventory import MAX_BACKUP

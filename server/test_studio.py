@@ -155,6 +155,38 @@ class StudioTest(unittest.TestCase):
                 self.assertEqual(result.headers["cache-control"],"no-store")
             self.assertEqual(calls,["123"])
 
+    def test_production_metadata_and_platform_playback(self):
+        from .providers import wy_song, song_metadata
+        from .lx_ipc import track_info
+        from .engine_contract import Result, Status
+        from .studio_playback import resolve_approved_track
+        entry=wy_song(dict(id=123,name="Fixture",duration=120000,lMusic=dict(bitrate=128000,size=100)))
+        self.assertEqual(entry["qualitys"],{"128k":{"sizeStr":"100"}})
+        info=track_info("123",entry)
+        self.assertEqual(info["interval"],120)
+        self.assertEqual(info["types"],{"128k":{"size":"100"}})
+        self.assertEqual(song_metadata("tx",dict(songmid="abc",songid=42,strMediaMid="m",size128=123))["songId"],42)
+        with self.db:
+            for platform in ("tx","kw","kg"):
+                c.record(self.db,song(platform,"123"))
+        with patch.dict(os.environ,STUDIO_APPROVED_LX_MANIFEST=""):
+            self.assertEqual(resolve_approved_track("tx","123","128k").status,Status.NO_MATCH)
+            self.assertEqual(self.client.get("/api/v1/playback/tx/123").status_code,404)
+        good=Result(Status.OK,"https://audio.example.com/test.mp3","128k",60)
+        with patch("server.app.resolve_approved_track",return_value=good) as backend:
+            for platform in ("tx","kw","kg"):
+                response=self.client.get("/api/v1/playback/"+platform+"/123")
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.json()["resolved_source"],platform)
+                self.assertEqual(response.json()["quality"],"128k")
+                self.assertEqual(response.headers["cache-control"],"no-store")
+            self.assertEqual(backend.call_count,3)
+            self.assertEqual(self.client.get("/api/v1/playback/tx/999").status_code,404)
+            self.assertEqual(self.client.get("/api/v1/playback/tx/123?quality=bogus").status_code,422)
+            self.assertEqual(self.client.get("/api/v1/playback/tx/123?quality=flac").status_code,404)
+        with patch("server.app.resolve_approved_track",return_value=Result(Status.DENIED)):
+            self.assertEqual(self.client.get("/api/v1/playback/kg/123").status_code,404)
+
     def test_engine_dispatch(self):
         from .engine_contract import Dispatcher, Track, Result, Status
         from types import SimpleNamespace

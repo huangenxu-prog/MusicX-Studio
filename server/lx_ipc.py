@@ -3,10 +3,12 @@ import json
 import socket
 
 def track_info(track_id,item):
-    return {"songmid":track_id,"id":track_id,"musicId":track_id,
-            "name":item.get("title") or "", "singer":item.get("artist") or "",
-            "albumName":item.get("album") or "", "interval":int(item.get("duration") or 0),
-            "hash":item.get("hash") or track_id,"albumId":item.get("albumID") or ""}
+    from .lx_catalog_metadata import to_anylisten, to_lx
+    info = to_lx(to_anylisten("wy",track_id,item))
+    # Preserve the deployed worker's legacy duration and identity aliases.
+    info.update(id=track_id,musicId=track_id,interval=int(item.get("duration") or 0),
+                hash=item.get("hash") or track_id,albumId=item.get("albumID") or "")
+    return info
 
 def resolve_local(song_id, info=None, path="/run/musicxstudio-lx/resolve.sock"):
     try:
