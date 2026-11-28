@@ -173,8 +173,12 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(resolve_configured_track("tx","123","128k").status,Status.NO_MATCH)
             self.assertEqual(self.client.get("/api/v1/playback/tx/123").status_code,404)
         with patch.dict(os.environ,STUDIO_LX_PLAYBACK="1"), patch("server.studio_playback.resolve_local",return_value={"url":"https://audio.example.com/test.mp3","quality":"128k","expires_in":30}) as ipc:
-            self.assertEqual(resolve_configured_track("tx","123","128k").status,Status.OK)
+            item={"source":"tx","sourceID":"123","title":"Fixture","artist":"Artist","songId":42,"strMediaMid":"media","unrelated":"discard"}
+            self.assertEqual(resolve_configured_track("tx","123","128k",item).status,Status.OK)
             self.assertEqual(ipc.call_args.kwargs["platform"],"tx")
+            self.assertEqual(ipc.call_args.args[1]["songId"],42)
+            self.assertNotIn("unrelated",ipc.call_args.args[1])
+            self.assertEqual(resolve_configured_track("tx","124","128k",item).status,Status.NO_MATCH)
             self.assertEqual(resolve_configured_track("tx","123","flac").status,Status.NO_MATCH)
         good=Result(Status.OK,"https://audio.example.com/test.mp3","128k",60)
         with patch("server.app.resolve_configured_track",return_value=good) as backend:

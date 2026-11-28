@@ -242,10 +242,10 @@ def platform_playback(platform: str, song_id: str, quality: str = "128k"):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song_id):
         raise HTTPException(422,"无效歌曲 ID")
     with database() as db:
-        known = db.execute("SELECT 1 FROM variant WHERE platform=? AND kind='song' AND original=?",(platform,song_id)).fetchone()
+        known = db.execute("SELECT payload FROM variant WHERE platform=? AND kind='song' AND original=?",(platform,song_id)).fetchone()
     if not known:
         raise HTTPException(404,"歌曲未收录")
-    result = resolve_configured_track(platform,song_id,quality)
+    result = resolve_configured_track(platform,song_id,quality,json.loads(known[0]))
     if result.status in (Status.ERROR,Status.TIMEOUT):
         raise HTTPException(503,"解析暂不可用",headers={"Retry-After":"5"})
     if result.status != Status.OK or result.quality != quality or not valid_result(result):
