@@ -208,7 +208,7 @@ struct MusicSourceScheduler: MusicURLResolving {
                         CCOptions(kCCOptionPKCS7Padding | kCCOptionECBMode),
                         keyBytes.baseAddress, key.count, nil,
                         inputBytes.baseAddress, plain.count,
-                        outputBytes.baseAddress, encrypted.count, &moved
+                        outputBytes.baseAddress, outputBytes.count, &moved
                     )
                 }
             }
