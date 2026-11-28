@@ -17,6 +17,7 @@ setExtensionObject({
   async inited(info, ok) { if (!ok) throw Error('registration failed'); registered = info; },
   async request(opts) {
     requests++;
+    if (typeof globalThis.studioMetadataRequest === 'function') return globalThis.studioMetadataRequest(opts);
     if (opts.url !== 'https://metadata.example.invalid/fixture') throw Error('network forbidden');
     return {statusCode:200, headers:{'content-type':'application/json'}, body:{url:'https://audio.example.invalid/fixture.mp3'}};
   },
@@ -46,4 +47,9 @@ assert.equal(JSON.parse(api.state()).requests,1);
 await assert.rejects(api.exposeObject.getMusicUrl({source:'wy',songmid:'wrong'},'128k'));
 assert.equal(vm.runInContext('typeof require',context),'undefined');
 assert.equal(vm.runInContext('typeof process',context),'undefined');
+if (process.env.STUDIO_LX_BRIDGE_TEST === '1') {
+  context.studioMetadataRequest = opts => JSON.parse(execFileSync('python3',['-m','server.lx_bridge_probe'],{input:JSON.stringify(opts),encoding:'utf8',cwd:process.cwd(),timeout:10000}));
+  assert.equal(await api.exposeObject.getMusicUrl({source:'wy',songmid:'42'},'128k'),'https://audio.example.invalid/fixture.mp3');
+  console.log('LX callback to Python metadata transport and back passed');
+}
 console.log('Upstream preload: registration, metadata bridge, URL result and error path passed (offline fixture only).');
