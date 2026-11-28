@@ -1,0 +1,48 @@
+// Offline smoke test of the pinned upstream preload. Only trusted, synthetic
+// fixtures run here. node:vm is NOT a security boundary for imported scripts.
+import vm from 'node:vm';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+
+const upstream = process.argv[2];
+const esbuild = process.argv[3];
+if (!upstream || !esbuild) throw new Error('usage: node smoke.mjs UPSTREAM ESBUILD');
+const entry = `
+import { exposeObject } from './src/isolate-preload/exposeObject';
+import { setExtensionObject } from './src/isolate-preload/extensionObject';
+let registered = null;
+let requests = 0;
+setExtensionObject({
+  async inited(info, ok) { if (!ok) throw Error('registration failed'); registered = info; },
+  async request(opts) {
+    requests++;
+    if (opts.url !== 'https://metadata.example.invalid/fixture') throw Error('network forbidden');
+    return {statusCode:200, headers:{'content-type':'application/json'}, body:{url:'https://audio.example.invalid/fixture.mp3'}};
+  },
+  async showUpdateAlert() {},
+  async log() {}, async error() {}, async warn() {}, async debug() {}
+});
+export { exposeObject };
+export const state = () => JSON.stringify({registered, requests});
+`;
+const bundle = execFileSync(esbuild, ['--bundle','--loader=ts','--platform=neutral','--format=iife','--global-name=LXHarness','--log-level=error'], {cwd:upstream,input:entry,encoding:'utf8',maxBuffer:4*1024*1024});
+const context = vm.createContext({}, {codeGeneration:{strings:false,wasm:false}});
+vm.runInContext(bundle, context, {timeout:2000});
+const api = context.LXHarness;
+const fixture = `
+lx.on(lx.EVENT_NAMES.request, async ({source, action, info}) => {
+  if (source !== 'wy' || action !== 'musicUrl' || info.type !== '128k' || info.musicInfo.songmid !== '42') throw Error('bad input');
+  return new Promise((resolve,reject) => lx.request('https://metadata.example.invalid/fixture', {}, (err, resp, body) => err ? reject(err) : resolve(body.url)));
+});
+lx.send(lx.EVENT_NAMES.inited, {sources:{wy:{type:'music',actions:['musicUrl'],qualitys:['128k','bogus']}}});
+`;
+await api.exposeObject.setupEnv({name:'Offline fixture'}, fixture);
+vm.runInContext(fixture, context, {timeout:2000});
+assert.deepEqual(JSON.parse(api.state()).registered,{wy:['128k']});
+assert.equal(await api.exposeObject.getMusicUrl({source:'wy',songmid:'42'},'128k'),'https://audio.example.invalid/fixture.mp3');
+assert.equal(JSON.parse(api.state()).requests,1);
+await assert.rejects(api.exposeObject.getMusicUrl({source:'wy',songmid:'wrong'},'128k'));
+assert.equal(vm.runInContext('typeof require',context),'undefined');
+assert.equal(vm.runInContext('typeof process',context),'undefined');
+console.log('Upstream preload: registration, metadata bridge, URL result and error path passed (offline fixture only).');
