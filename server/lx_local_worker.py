@@ -1,0 +1,98 @@
+"""Local LX playback worker. Native-authorized NetEase tracks only for initial rollout."""
+import hashlib,json,os,pathlib,pwd,shutil,socketserver,sqlite3,subprocess,tempfile,threading,socket,sys,grp
+from urllib.parse import urlsplit
+from .lx_live_probe import Broker
+from .playback import authorized_url, verify_https
+from .playback_probe import native_request
+
+def resolve_one(db,bundle,track_id,fingerprint):
+    root=pathlib.Path(__file__).resolve().parent.parent
+    user=pwd.getpwnam("nobody")
+    node=shutil.which("node")
+    runuser=shutil.which("runuser") or "/usr/sbin/runuser"
+    unshare=shutil.which("unshare") or "/usr/bin/unshare"
+    if not node:
+        raise SystemExit("Node executable not found")
+    with sqlite3.connect(pathlib.Path(db).resolve().as_uri()+"?mode=ro",uri=True) as conn:
+        row=conn.execute("SELECT source.metadata,script.body FROM source JOIN script USING(fingerprint) WHERE fingerprint=?",(fingerprint,)).fetchone()
+    if not row:return None
+    raw,body=row
+    name=json.loads(raw)["name"]
+    if hashlib.sha256(body).hexdigest()!=fingerprint:return None
+    with tempfile.TemporaryDirectory(prefix="studio-live-") as tmp:
+        work=pathlib.Path(tmp)
+        work.chmod(0o711)
+        for filename,data in [("bundle.js",bundle.read_bytes()),("probe.mjs",(root/"lx-engine/probe-live.mjs").read_bytes()),("source.js",body)]:
+            p=work/filename
+            p.write_bytes(data)
+            p.chmod(0o600)
+            os.chown(p,user.pw_uid,user.pw_gid)
+        sock=work/"broker.sock"
+        with Broker(sock) as broker:
+            sock.chmod(0o600)
+            os.chown(sock,user.pw_uid,user.pw_gid)
+            thread=threading.Thread(target=broker.serve_forever,daemon=True)
+            thread.start()
+            try:
+                proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
+                    input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":{"songmid":track_id,"id":track_id,"musicId":track_id},"returnURL":True}),
+                    text=True,capture_output=True,timeout=16,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
+                result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
+            except subprocess.TimeoutExpired:
+                result={"status":"timeout"}
+            except (OSError,ValueError):
+                result={"status":"worker_failed"}
+            finally:
+                broker.shutdown()
+            with broker.lock:
+                result["broker_statuses"]=dict(broker.statuses)
+
+    if result.get("status")!="candidate":return None
+    url=result.get("url")
+    if not isinstance(url,str):return None
+    u=urlsplit(url)
+    if u.scheme!="https" or u.username or u.password or u.port not in (None,443) or not (u.hostname or "").endswith((".music.126.net",".music.163.com")):return None
+    return {"url":url,"resolved_source":"wy","track_id":track_id,"provider":"studio-lx","bitrate":128000,"expires_in":30}
+
+class LocalHandler(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.request.settimeout(3)
+        result=None
+        try:
+            raw=self.rfile.readline(1025)
+            song=json.loads(raw)["track_id"]
+            if not isinstance(song,str) or not song.isascii() or not song.isdecimal() or not 1<=len(song)<=19:raise ValueError()
+            # Do not treat an entitlement denial as a reason to try another provider.
+            if authorized_url(native_request(song),song):
+                result=resolve_one(self.server.db,self.server.bundle,song,self.server.fingerprint)
+                if result and not verify_https(result):result=None
+        except Exception:
+            result=None
+        try:self.wfile.write(json.dumps(result).encode()+b"\n")
+        except OSError:pass
+
+def main():
+    db,bundle,sock,fingerprint=sys.argv[1:5]
+    if os.geteuid()!=0 or len(fingerprint)!=64 or any(c not in "0123456789abcdef" for c in fingerprint):raise SystemExit("Invalid worker configuration")
+    p=pathlib.Path(sock)
+    if p.exists():p.unlink()
+    with socketserver.UnixStreamServer(sock,LocalHandler) as server:
+        server.db=db
+        server.bundle=pathlib.Path(bundle)
+        server.fingerprint=fingerprint
+        os.chown(sock,0,grp.getgrnam("musicxstudio").gr_gid)
+        os.chmod(sock,0o660)
+        server.serve_forever()
+
+def resolve_local(song_id,path="/run/musicxstudio-lx/resolve.sock"):
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+            s.settimeout(19)
+            s.connect(path)
+            s.sendall(json.dumps({"track_id":song_id}).encode()+b"\n")
+            with s.makefile("rb") as f:
+                result=json.loads(f.readline(8193))
+            return result if isinstance(result,dict) and result.get("track_id")==song_id else None
+    except (OSError,ValueError,TypeError):return None
+
+if __name__=="__main__":main()
