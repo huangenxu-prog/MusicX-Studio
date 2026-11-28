@@ -78,7 +78,8 @@ jobs:
           policy.write_text(json.dumps(cfg))
           engine=ApprovedLXEngine("approved", "lx-engine/resolve-approved.mjs", p/"lx-fixture.js",script,policy)
           d=Dispatcher([engine])
-          assert d.resolve(Track("wy","42")).status==Status.OK
+          result=d.resolve(Track("wy","42"))
+          assert result.status==Status.OK, (result.status.value,d.report())
           assert d.resolve(Track("wy","99")).status==Status.NO_MATCH
           assert d.resolve(Track("wy","42",quality="flac")).status==Status.NO_MATCH
           assert d.report()[0]["statuses"]=={"ok":1,"no_match":2}
