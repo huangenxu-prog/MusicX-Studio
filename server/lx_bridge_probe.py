@@ -21,6 +21,11 @@ class Connection:
 
 def main():
     opts=json.load(sys.stdin)
+    if opts["url"]=="https://api.github.com/repos/any-listen/any-listen-extension-lx-api-source-loader":
+        result=request_metadata(opts["url"],str(opts.get("method") or "GET").upper(),
+            [Endpoint("api.github.com","/repos/any-listen/any-listen-extension-lx-api-source-loader")])
+        print(json.dumps(result))
+        return
     result=request_metadata(opts["url"],str(opts.get("method") or "GET").upper(),
         [Endpoint("metadata.example.invalid","/fixture")],
         resolve=lambda *args,**kwargs:[(2,1,6,"",("1.1.1.1",443))],
