@@ -161,19 +161,40 @@ def resolve_script(body, meta, info, platform, quality="128k", *, bundle=None):
     return result
 
 def check_candidate(result):
-    """Check HTTPS transport with HEAD only; never fetch plaintext media."""
+    """Record HTTPS verification separately from the original HTTP transport."""
     url=result.get("url")
     if result.get("status")!="candidate" or not isinstance(url,str):
         return False
+    checks={}
+    result["head_checks"]=checks
     try:
         u=urlsplit(url)
         if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.port not in (None,80 if u.scheme=="http" else 443) or u.fragment:
+            checks["https"]={"error":"invalid_url"}
             return False
         target=urlunsplit(("https",u.hostname,u.path,u.query,"")) if u.scheme=="http" else url
-        head=request_lx({"url":target,"method":"HEAD"},redirect_budget=3,upstream_defaults=True)
-        return head["statusCode"]==200 and head["headers"].get("content-type","").split(";",1)[0].lower().startswith("audio/")
-    except (OSError,ValueError,TypeError,KeyError,AttributeError,RejectedResponse):
+    except ValueError:
+        checks["https"]={"error":"invalid_url"}
         return False
+    def head(label,target,allow_http=False):
+        try:
+            reply=request_lx({"url":target,"method":"HEAD"},allow_http=allow_http,
+                             redirect_budget=0 if allow_http else 3,upstream_defaults=True)
+            mime=reply["headers"].get("content-type","").split(";",1)[0].lower()
+            checks[label]={"status":reply["statusCode"],"mime":mime[:80]}
+            return reply["statusCode"] in (200,206) and mime.startswith("audio/")
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,RejectedResponse) as exc:
+            checks[label]={"error":type(exc).__name__}
+            return False
+    if head("https",target):
+        return True
+    if u.scheme=="http":
+        # Do not send signed query parameters or credentials in plaintext.
+        if u.query:
+            checks["http"]={"status":"not_checked_signed_or_query_url"}
+        else:
+            checks["http_verified"]=head("http",url,allow_http=True)
+    return False
 
 
 def main():

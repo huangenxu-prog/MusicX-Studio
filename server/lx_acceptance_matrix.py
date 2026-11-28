@@ -96,13 +96,13 @@ def run(platforms, ids):
                     _,info=sample
                     result=resolve_script(body,meta,info,platform)
                     if result.get("status")=="candidate":
-                        result["status"]="head_verified" if check_candidate(result) else "candidate_unverified"
+                        result["status"]="head_verified" if check_candidate(result) else ("http_head_verified" if result.get("head_checks",{}).get("http_verified") else "candidate_unverified")
                 status=result.get("status","error")
                 totals[status]+=1
                 # Do not expose URLs, tokens, script contents or upstream bodies.
                 print(json.dumps({"source":meta["name"],"platform":platform,"status":status,
                                   "failure":result.get("failure"),"scheme":result.get("scheme"),"ms":result.get("ms"),
-                                  "broker":result.get("broker_statuses",{})},ensure_ascii=False),flush=True)
+                                  "head":result.get("head_checks",{}),"broker":result.get("broker_statuses",{})},ensure_ascii=False),flush=True)
     print("ACCEPTANCE_SUMMARY "+json.dumps({"sources":len(configured),"enabled_pairs":sum(totals.values()),
         "statuses":dict(totals),"device_playback_verified":0},ensure_ascii=False),flush=True)
 

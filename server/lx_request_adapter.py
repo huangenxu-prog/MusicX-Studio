@@ -79,7 +79,7 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
                     if any(k in headers for k in ("authorization","cookie","x-api-key","api-key")) or method=="POST":
                         raise RejectedResponse("cross-origin credential redirect")
                 follow={**opts,"url":target}
-                if response.status==303 or (response.status in (301,302) and method=="POST"):
+                if method!="HEAD" and (response.status==303 or (response.status in (301,302) and method=="POST")):
                     follow["method"]="GET"
                     for key in ("json","form","text","body","binary","formdata"):follow.pop(key,None)
                     follow["headers"]={k:v for k,v in (opts.get("headers") or {}).items() if k.lower() not in ("content-type","content-length")}
