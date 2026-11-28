@@ -311,6 +311,13 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
                 URLQueryItem(name: "title", value: song.title),
                 URLQueryItem(name: "artist", value: song.artist)
             ]
+            if song.source == .kuwo {
+                target.queryItems?.append(contentsOf: [
+                    URLQueryItem(name: "album", value: song.album ?? ""),
+                    URLQueryItem(name: "album_id", value: song.albumID ?? ""),
+                    URLQueryItem(name: "duration", value: String(song.duration ?? 0))
+                ])
+            }
         }
         guard let url = target.url else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 22)

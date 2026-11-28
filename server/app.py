@@ -232,11 +232,11 @@ def playback(song_id: str):
 
 # Unified direct-CDN contract for other platforms. Legacy NetEase route above
 # intentionally remains intact, including its current worker/native fallback.
-from .studio_playback import resolve_configured_track, lookup_track, QUALITIES
+from .studio_playback import resolve_configured_track, lookup_track, client_track, QUALITIES
 from .engine_contract import Status, valid_result
 
 @app.get("/api/v1/playback/{platform}/{song_id}")
-def platform_playback(platform: str, song_id: str, quality: str = "128k", title: str = "", artist: str = ""):
+def platform_playback(platform: str, song_id: str, quality: str = "128k", title: str = "", artist: str = "", album: str = "", album_id: str = "", duration: float = 0):
     if platform not in ("tx","kw","kg") or quality not in QUALITIES:
         raise HTTPException(422,"无效平台或音质")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song_id):
@@ -244,7 +244,13 @@ def platform_playback(platform: str, song_id: str, quality: str = "128k", title:
     with database() as db:
         known = db.execute("SELECT payload FROM variant WHERE platform=? AND kind='song' AND original=?",(platform,song_id)).fetchone()
     try:
-        item = json.loads(known[0]) if known else lookup_track(platform,song_id,title,artist)
+        if known:
+            item = json.loads(known[0])
+        elif platform == "kw":
+            # LX accepts identified song metadata directly; no second catalog lookup.
+            item = client_track(platform,song_id,title,artist,album,album_id,duration)
+        else:
+            item = lookup_track(platform,song_id,title,artist)
         result = resolve_configured_track(platform,song_id,quality,item)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         raise HTTPException(503,"歌曲信息暂不可用",headers={"Retry-After":"5"})

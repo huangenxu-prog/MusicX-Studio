@@ -43,20 +43,6 @@ def lookup_track(platform, original, title="", artist=""):
                         albumID=album.get("mid"),duration=row.get("interval"),
                         songId=row.get("id") or row.get("songid"),
                         strMediaMid=file.get("media_mid") or row.get("strMediaMid"))
-    if platform == "kw":
-        data = p.request("https://m.kuwo.cn/newh5/singles/songinfoandlrc",musicId=original,httpsStatus=1)
-        row = (data.get("data") or {}).get("songinfo") or {}
-        returned = row.get("id") or row.get("musicrid") or row.get("musicId") or row.get("rid")
-        if returned is not None and str(returned).removeprefix("MUSIC_") != original:
-            return None
-        name = row.get("songName") or row.get("songname") or row.get("name")
-        if not name:
-            return None
-        duration = row.get("duration")
-        try: duration = float(duration)
-        except (TypeError,ValueError): duration = None
-        return p.entity("kw","song",original,name,row.get("artist"),album=row.get("album"),
-                        albumID=row.get("albumid") or row.get("albumId"),duration=duration)
     if platform == "kg":
         keyword = " ".join(x.strip()[:160] for x in (title,artist) if x.strip())
         if not keyword:
@@ -73,3 +59,15 @@ def lookup_track(platform, original, title="", artist=""):
                         p.names(row.get("Singers") or []) or row.get("SingerName"),album=row.get("AlbumName"),
                         albumID=row.get("AlbumID"),duration=row.get("Duration"),hash=row["FileHash"])
     return None
+
+
+def client_track(platform, original, title, artist, album="", album_id="", duration=0):
+    """Adapt the client's existing song metadata to the upstream LX input mapper.
+    No new media supplier, no alternate track, no external lookup.
+    """
+    import math
+    if platform != "kw" or not title.strip():
+        return None
+    return dict(source=platform,sourceID=original,title=title[:512],artist=artist[:512],
+                album=album[:512],albumID=album_id[:128],
+                duration=duration if math.isfinite(duration) and duration >= 0 else 0)

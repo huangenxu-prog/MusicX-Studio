@@ -19,8 +19,8 @@ targets:
       path: MusicX/Info.plist
       properties:
         CFBundleDisplayName: "MusicX Studio"
-        CFBundleShortVersionString: "2.0.1"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "2.0.2"
+        CFBundleVersion: "3"
         UILaunchStoryboardName: LaunchScreen
         UIBackgroundModes:
           - audio
@@ -33,10 +33,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.musicxstudio
-        MARKETING_VERSION: "2.0.1"
-        CURRENT_PROJECT_VERSION: "2"
-        INFOPLIST_KEY_CFBundleShortVersionString: "2.0.1"
-        INFOPLIST_KEY_CFBundleVersion: "2"
+        MARKETING_VERSION: "2.0.2"
+        CURRENT_PROJECT_VERSION: "3"
+        INFOPLIST_KEY_CFBundleShortVersionString: "2.0.2"
+        INFOPLIST_KEY_CFBundleVersion: "3"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen

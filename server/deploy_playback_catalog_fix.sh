@@ -32,5 +32,5 @@ curl -fsS --max-time 10 http://127.0.0.1:8734/api/v1/home -o /dev/null
 systemctl is-active --quiet musicxstudio
 systemctl is-active --quiet musicxstudio-lx
 changed=0
-echo "CATALOG_LIMIT_REMOVED"
+echo "LX_METADATA_ADAPTER_UPDATED"
 echo "Backup: $backup"

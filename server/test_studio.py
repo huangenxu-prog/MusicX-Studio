@@ -206,12 +206,31 @@ class StudioTest(unittest.TestCase):
         with patch("server.providers.qq_catalog",return_value={"track_info":{"mid":"abc","id":42,"name":"Fixture","file":{"media_mid":"media"}}}):
             self.assertEqual(lookup_track("tx","abc")["strMediaMid"],"media")
             self.assertIsNone(lookup_track("tx","other"))
-        with patch("server.providers.request",return_value={"data":{"songinfo":{"id":999,"songName":"Fixture","artist":"Singer"}}}):
-            self.assertEqual(lookup_track("kw","999")["sourceID"],"999")
-            self.assertIsNone(lookup_track("kw","998"))
+        # Kuwo already has a native ID and the client's metadata; do not re-query
+        # the unreliable lyrics/detail endpoint.
+        with patch("server.providers.request",side_effect=AssertionError("unexpected metadata request")):
+            self.assertIsNone(lookup_track("kw","999"))
         with patch("server.providers.request",return_value={"error_code":0,"data":{"lists":[{"Audioid":999,"OriSongName":"Fixture","FileHash":"hash"}]}}):
             self.assertEqual(lookup_track("kg","999","Fixture")["hash"],"hash")
             self.assertIsNone(lookup_track("kg","998","Fixture"))
+
+    def test_kuwo_client_metadata(self):
+        from .engine_contract import Result, Status
+        from .lx_metadata_integration import enrich
+        good=Result(Status.OK,"https://audio.example.com/test.mp3","128k",30)
+        with patch("server.app.resolve_configured_track",return_value=good) as backend, patch("server.app.lookup_track",side_effect=AssertionError("unexpected lookup")):
+            result=self.client.get("/api/v1/playback/kw/447197599",params={"title":"Fixture","artist":"Singer","album":"Album","album_id":"42","duration":201})
+            self.assertEqual(result.status_code,200)
+            item=backend.call_args.args[3]
+            self.assertEqual(item["sourceID"],"447197599")
+            info,_=enrich("kw","447197599",item,None)
+            self.assertEqual(info["songmid"],"447197599")
+            self.assertEqual(info["name"],"Fixture")
+            self.assertEqual(info["singer"],"Singer")
+            self.assertEqual(info["interval"],"03:21")
+            self.assertEqual(info["albumId"],"42")
+        with patch("server.app.resolve_configured_track",return_value=Result(Status.DENIED)):
+            self.assertEqual(self.client.get("/api/v1/playback/kw/447197599",params={"title":"Fixture"}).status_code,404)
 
     def test_engine_dispatch(self):
         from .engine_contract import Dispatcher, Track, Result, Status
