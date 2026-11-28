@@ -59,5 +59,17 @@ if (process.env.STUDIO_LX_BRIDGE_TEST === '1') {
   vm.runInContext(liveFixture,liveContext,{timeout:2000});
   assert.equal(await live.exposeObject.getMusicUrl({source:'wy',songmid:'42'},'128k'),'https://github.com/any-listen/any-listen-extension-lx-api-source-loader');
   console.log('Actual LX callback through HTTPS metadata transport passed; not an audio URL');
+  const musicFixture=fixture.replace('https://metadata.example.invalid/fixture',"https://commons.wikimedia.org/w/api.php?action=query&format=json&prop=imageinfo&iiprop=url%7Cmime&titles=File%3ABach_Cello_Suite_1_Prelude_%28BWV_1007%29_Played_by_Chris.ogg").replace('resolve(body.url)', 'resolve(Object.values(body.query.pages)[0].imageinfo[0].url)');
+  const musicContext=vm.createContext({studioMetadataRequest:context.studioMetadataRequest},{codeGeneration:{strings:false,wasm:false}});
+  vm.runInContext(bundle,musicContext,{timeout:2000});
+  const music=musicContext.LXHarness;
+  await music.exposeObject.setupEnv({name:'CC0 music test'},musicFixture);
+  vm.runInContext(musicFixture,musicContext,{timeout:2000});
+  const audioURL=await music.exposeObject.getMusicUrl({source:'wy',songmid:'42'},'128k');
+  const parsed=new URL(audioURL);
+  assert.equal(parsed.protocol,'https:');
+  assert.equal(parsed.hostname,'upload.wikimedia.org');
+  assert.ok(parsed.pathname.endsWith('.ogg'));
+  console.log('CC0 music URL resolved by LX; no media body fetched');
 }
 console.log('Upstream preload: registration, metadata bridge, URL result and error path passed (offline fixture only).');
