@@ -8,7 +8,7 @@ def event(stage, **fields):
     print(json.dumps({'lx_stage':stage,**fields},ensure_ascii=False),flush=True)
 
 from .lx_live_probe import Broker, music_info
-from .lx_dispatch import eligible_sources, first_verified
+from .lx_dispatch import eligible_sources, first_verified, bundled_sources
 from .playback import authorized_url, verify_https
 from .playback_probe import native_request
 
@@ -22,11 +22,16 @@ def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16, info=None):
         raise SystemExit("Node executable not found")
     with sqlite3.connect(pathlib.Path(db).resolve().as_uri()+"?mode=ro",uri=True) as conn:
         row=conn.execute("SELECT source.metadata,script.body FROM source JOIN script USING(fingerprint) WHERE fingerprint=?",(fingerprint,)).fetchone()
-    if not row:
-        event("source_missing", fingerprint=fingerprint[:12])
-        return None
-    raw,body=row
-    name=json.loads(raw)["name"]
+    if row:
+        raw,body=row
+        name=json.loads(raw)["name"]
+    else:
+        bundled=bundled_sources(db).get(fingerprint)
+        if not bundled:
+            event("source_missing", fingerprint=fingerprint[:12])
+            return None
+        meta,body=bundled
+        name=meta["name"]
     if info is None:info=music_info(track_id)
     if hashlib.sha256(body).hexdigest()!=fingerprint:
         event("hash_mismatch", fingerprint=fingerprint[:12])
@@ -132,7 +137,7 @@ class LocalHandler(socketserver.StreamRequestHandler):
 def main():
     db,bundle,sock,fingerprint=sys.argv[1:5]
     fingerprints=tuple(dict.fromkeys(fingerprint.split(",")))
-    if os.geteuid()!=0 or not 1<=len(fingerprints)<=6 or any(len(fp)!=64 or any(c not in "0123456789abcdef" for c in fp) for fp in fingerprints):raise SystemExit("Invalid worker configuration")
+    if os.geteuid()!=0 or not 1<=len(fingerprints)<=10 or any(len(fp)!=64 or any(c not in "0123456789abcdef" for c in fp) for fp in fingerprints):raise SystemExit("Invalid worker configuration")
     p=pathlib.Path(sock)
     if p.exists():p.unlink()
     with socketserver.UnixStreamServer(sock,LocalHandler) as server:
