@@ -136,6 +136,25 @@ class StudioTest(unittest.TestCase):
                 self.assertEqual(self.client.get("/api/v1/items/"+rid).json()[0]["sourceID"],"1")
             self.assertEqual(upstream.call_count,1)
 
+    def test_playback_resolution(self):
+        from .playback import Resolver, authorized_url
+        row=dict(id=123,code=200,fee=8,freeTrialInfo=None,url="http://m701.music.126.net/test.mp3",size=100,time=200,br=128000,expi=1200)
+        payload={"code":200,"data":[row]}
+        self.assertEqual(authorized_url(payload,"123")["url"],"https://m701.music.126.net/test.mp3")
+        for change in [dict(fee=1),dict(code=-110),dict(freeTrialInfo={}),dict(url="https://example.com/test.mp3"),dict(id=456),dict(expi=0)]:
+            self.assertIsNone(authorized_url({"code":200,"data":[dict(row,**change)]},"123"))
+        calls=[]
+        engine=Resolver(request=lambda key:(calls.append(key) or payload),verify=lambda result:True)
+        with self.db:c.record(self.db,song("wy","123"))
+        with patch("server.app.resolver",engine):
+            self.assertEqual(self.client.get("/api/v1/playback/wy/999").status_code,404)
+            self.assertEqual(self.client.get("/api/v1/playback/wy/abc").status_code,422)
+            for _ in range(2):
+                result=self.client.get("/api/v1/playback/wy/123")
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.headers["cache-control"],"no-store")
+            self.assertEqual(calls,["123"])
+
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"
         backup(self.db,directory)
