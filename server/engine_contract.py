@@ -4,6 +4,7 @@ from enum import Enum
 from typing import Optional, Protocol
 from urllib.parse import urlsplit
 import re
+import ipaddress
 import time
 from collections import deque
 from threading import Lock
@@ -36,12 +37,22 @@ class Engine(Protocol):
     def resolve(self, track: Track) -> Result: ...
 
 def valid_result(result):
+    if not isinstance(result.status, Status):
+        return False
     if result.status != Status.OK:
         return result.url is None
     if not isinstance(result.url, str) or len(result.url)>4096 or any(c.isspace() for c in result.url):
         return False
     try:
         u = urlsplit(result.url)
+        host = u.hostname or ""
+        try:
+            ipaddress.ip_address(host)
+            return False
+        except ValueError:
+            pass
+        if "." not in host or host.endswith((".local", ".localhost", ".internal", ".test")):
+            return False
         return (u.scheme == "https" and bool(u.hostname) and not u.username and
                 not u.password and u.port in (None,443) and not u.fragment and
                 result.quality in ("128k","320k","flac","flac24bit") and
@@ -67,7 +78,8 @@ class Dispatcher:
             started=time.monotonic()
             try:
                 result=engine.resolve(track)
-                if not isinstance(result,Result) or not valid_result(result):
+                if (not isinstance(result,Result) or not valid_result(result) or
+                    (result.status == Status.OK and result.quality != track.quality)):
                     result=Result(Status.ERROR)
             except TimeoutError:
                 result=Result(Status.TIMEOUT)
