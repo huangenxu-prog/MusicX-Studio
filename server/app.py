@@ -236,7 +236,7 @@ def playback(song_id: str, title: str = "", artist: str = "", album: str = "", a
 
 
 # Unified direct-CDN contract for other platforms. Legacy NetEase route above
-# keeps the public endpoint and the worker entitlement check.
+# keeps the public endpoint and delegates playback resolution to LX.
 from .studio_playback import resolve_configured_track, lookup_track, client_track, QUALITIES
 from .engine_contract import Status, valid_result
 

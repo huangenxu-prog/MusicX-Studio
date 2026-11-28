@@ -10,8 +10,7 @@ def event(stage, **fields):
 from .lx_live_probe import Broker, music_info, resolve_script, check_candidate
 from .engine_contract import Result, Status, valid_result
 from .lx_dispatch import eligible_sources, first_verified, bundled_sources
-from .playback import authorized_url, verify_https
-from .playback_probe import native_request
+from .playback import verify_https
 
 def resolve_one(db,bundle,track_id,fingerprint, *, timeout=16, info=None):
     root=pathlib.Path(__file__).resolve().parent.parent
@@ -128,7 +127,7 @@ def resolve_platform(db,bundle,platform,song,quality,fingerprints,item=None):
         if not valid_result(Result(Status.OK,url,quality,0)):return None
         event("source_result",platform=platform,fingerprint=fp[:12],status="candidate")
         # Keep the NetEase response contract for older clients. Entitlement is
-        # checked before this function is called, never inferred from a URL.
+        # is determined by the source, never inferred from a URL.
         response=dict(url=url,track_id=song,resolved_source=platform,quality=quality,expires_in=0,
                       provider="studio-lx",source_name=meta["name"])
         if platform=="wy":
@@ -158,29 +157,16 @@ class LocalHandler(socketserver.StreamRequestHandler):
             request=json.loads(raw)
             song=request["track_id"]
             platform=request.get("platform","wy")
-            if platform!="wy":
-                stage="platform_dispatch"
-                result=resolve_platform(self.server.db,self.server.bundle,platform,song,request.get("quality","128k"),
-                                        self.server.fingerprints or (self.server.fingerprint,),request.get("music_info"))
-                event("request_done",platform=platform,ok=bool(result),ms=round((monotonic()-started)*1000))
-                self.wfile.write(json.dumps(result).encode()+b"\n")
-                return
-            if not isinstance(song,str) or not song.isascii() or not song.isdecimal() or not 1<=len(song)<=19:raise ValueError()
-            # Do not treat an entitlement denial as a reason to try another provider.
-            stage="native_check"
-            native=native_request(song)
-            authorized=authorized_url(native,song)
-            row=next((r for r in native.get("data",[]) if str(r.get("id"))==song),{}) if isinstance(native,dict) else {}
-            event("native_check",allowed=bool(authorized),code=row.get("code") if type(row.get("code")) is int else None,fee=row.get("fee") if type(row.get("fee")) is int else None)
-            if authorized:
-                stage="dispatch"
-                fingerprints=getattr(self.server,"fingerprints",()) or (self.server.fingerprint,)
-                result=resolve_platform(self.server.db,self.server.bundle,"wy",song,"128k",
-                                        fingerprints,request.get("music_info"))
+            if platform=="wy" and (not isinstance(song,str) or not song.isascii() or not song.isdecimal() or not 1<=len(song)<=19):
+                raise ValueError("invalid track ID")
+            stage="dispatch"
+            fingerprints=getattr(self.server,"fingerprints",()) or (self.server.fingerprint,)
+            result=resolve_platform(self.server.db,self.server.bundle,platform,song,
+                                    request.get("quality","128k"),fingerprints,request.get("music_info"))
         except Exception as exc:
             event("request_error",phase=stage,**exception_details(exc))
             result=None
-        event("request_done",ok=bool(result),ms=round((monotonic()-started)*1000))
+        event("request_done",platform=request.get("platform","wy") if isinstance(locals().get("request"),dict) else None,ok=bool(result),ms=round((monotonic()-started)*1000))
         try:self.wfile.write(json.dumps(result).encode()+b"\n")
         except OSError:pass
 

@@ -26,7 +26,7 @@ jobs:
       - run: python3 -m compileall -q server
       - run: bash -n server/deploy_lx_playback.sh && bash -n server/deploy_lx_multi.sh && bash -n server/deploy_lx_bundled.sh
       - run: node --check lx-engine/probe-live.mjs
-      - name: Local API socket contract and native authorization gate
+      - name: Local API socket contract and direct LX dispatch
         run: |
           python3 - <<'PY'
           import socketserver, tempfile, threading
@@ -41,18 +41,18 @@ jobs:
                   t=threading.Thread(target=server.serve_forever,daemon=True)
                   t.start()
                   try:
-                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=None), patch("server.lx_local_worker.resolve_platform") as lx:
-                          assert resolve_local("42",path) is None
-                          lx.assert_not_called()
-                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=answer), patch("server.lx_local_worker.resolve_platform",return_value=answer):
+                      with patch("server.lx_local_worker.resolve_platform",return_value=answer) as lx:
                           assert resolve_local("42",path)==answer
-                      with patch("server.lx_local_worker.native_request",return_value={}), patch("server.lx_local_worker.authorized_url",return_value=answer), patch("server.lx_local_worker.resolve_platform",return_value=None):
+                          lx.assert_called_once()
+                          assert lx.call_args.args[2:5]==("wy","42","128k")
+                      with patch("server.lx_local_worker.resolve_platform",return_value=None) as lx:
                           assert resolve_local("42",path) is None
+                          lx.assert_called_once()
                   finally:
                       server.shutdown()
                       t.join()
           assert resolve_local("42",path) is None
-          print("Local API response, authorization gate, LX failure and missing worker passed")
+          print("Local API response, direct LX dispatch, source failure and missing worker passed")
           PY
       - name: Multi-source scheduling and platform filtering
         run: |
