@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 from .lx_request_adapter import request_lx
 from .lx_metadata_response import RejectedResponse
 
@@ -36,7 +36,8 @@ class Broker(socketserver.ThreadingUnixStreamServer):
     daemon_threads=True
     block_on_close=False
 
-    def __init__(self,path):
+    def __init__(self,path, *, allow_http=False):
+        self.allow_http=allow_http
         self.remaining=24
         self.lock=threading.Lock()
         self.statuses={}
@@ -70,7 +71,7 @@ class Handler(socketserver.StreamRequestHandler):
                 key=scheme+":"+method
                 with self.server.lock:
                     self.server.request_shapes[key]=self.server.request_shapes.get(key,0)+1
-                value=request_lx(opts)
+                value=request_lx(opts,allow_http=self.server.allow_http)
                 self.server.count("http_"+str(value["statusCode"]))
                 body=value.get("body")
                 shape=type(body).__name__
@@ -84,7 +85,7 @@ class Handler(socketserver.StreamRequestHandler):
             except RejectedResponse as exc:
                 # These messages are fixed local policy categories, not upstream response content.
                 detail=str(exc)
-                safe={"invalid URL","unsupported request","endpoint not approved","address not public","binary or multipart not supported","invalid request body","non-metadata response","unsupported encoding","response too large","response length mismatch","invalid JSON"}
+                safe={"invalid URL","unsupported request","endpoint not approved","address not public","binary or multipart not supported","invalid request body","non-metadata response","unsupported encoding","response too large","response length mismatch","invalid JSON","plaintext credential header"}
                 result={"ok":False,"error":"metadata_rejected:"+detail if detail in safe else "metadata_rejected"}
             except TimeoutError:
                 result={"ok":False,"error":"network_timeout"}
@@ -146,14 +147,14 @@ def main():
                 p.chmod(0o600)
                 os.chown(p,user.pw_uid,user.pw_gid)
             sock=work/"broker.sock"
-            with Broker(sock) as broker:
+            with Broker(sock,allow_http=os.environ.get('STUDIO_LX_PROBE_HTTP')=='1') as broker:
                 sock.chmod(0o600)
                 os.chown(sock,user.pw_uid,user.pw_gid)
                 thread=threading.Thread(target=broker.serve_forever,daemon=True)
                 thread.start()
                 try:
                     proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
-                        input=json.dumps({"name":name,"source":platform,"quality":"128k","musicInfo":info,"compatibilityProbe":True}),
+                        input=json.dumps({"name":name,"source":platform,"quality":"128k","musicInfo":info,"compatibilityProbe":True,"returnURL":True}),
                         text=True,capture_output=True,timeout=26,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                     result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
                 except subprocess.TimeoutExpired:
@@ -166,6 +167,19 @@ def main():
                     result["broker_statuses"]=dict(broker.statuses)
                     result["response_shapes"]=dict(broker.response_shapes)
                     result["request_shapes"]=dict(broker.request_shapes)
+            url=result.pop("url",None)
+            if result.get("status")=="candidate" and url:
+                try:
+                    u=urlsplit(url)
+                    if u.port not in (None,80,443):
+                        raise ValueError("unsupported port")
+                    # Check HTTPS transport without changing the script or exposing signed URLs.
+                    upgraded=urlunsplit(("https",u.hostname,u.path,u.query,""))
+                    head=request_lx({"url":upgraded,"method":"HEAD"})
+                    mime=head["headers"].get("content-type","").split(";",1)[0].lower()
+                    result["https_head"]={"status":head["statusCode"],"audio":mime.startswith("audio/"),"mime":mime if mime in ("application/octet-stream","audio/mpeg","audio/flac","audio/mp4","audio/aac","audio/ogg","audio/x-flac") else None}
+                except Exception:
+                    result["https_head"]={"status":"unavailable"}
             print(json.dumps({"name":name,**result},ensure_ascii=False),flush=True)
 
 if __name__=="__main__":
