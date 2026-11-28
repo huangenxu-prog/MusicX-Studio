@@ -35,6 +35,17 @@ jobs:
         env:
           STUDIO_LX_BRIDGE_TEST: '1'
         run: node lx-engine/tests/smoke.mjs .lx-upstream "$RUNNER_TEMP/lx-tools/node_modules/.bin/esbuild" "$RUNNER_TEMP/lx-fixture.js"
+      - name: Verify actual public HTTPS metadata transport (no audio)
+        run: |
+          python3 - <<'PY'
+          from server.lx_metadata_transport import request_metadata
+          from server.lx_network_policy import Endpoint
+          response=request_metadata("https://api.github.com/repos/any-listen/any-listen-extension-lx-api-source-loader","GET",
+              [Endpoint("api.github.com","/repos/any-listen/any-listen-extension-lx-api-source-loader")])
+          assert response["statusCode"]==200
+          assert response["body"]["full_name"].lower()=="any-listen/any-listen-extension-lx-api-source-loader"
+          print("Actual HTTPS metadata request passed; no media fetched")
+          PY
       - name: Verify Python dispatch through real upstream offline subprocess
         run: |
           python3 - "$RUNNER_TEMP/lx-fixture.js" "$(command -v node)" <<'PY'
