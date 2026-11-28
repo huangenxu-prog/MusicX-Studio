@@ -19,6 +19,18 @@ import threading
 from .lx_request_adapter import request_lx
 from .lx_metadata_response import RejectedResponse
 
+def music_info(track_id, platform='wy', catalog_path=None):
+    path=pathlib.Path(catalog_path or os.environ.get('STUDIO_DB','/var/lib/musicxstudio/studio.db')).resolve()
+    with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as conn:
+        row=conn.execute("SELECT payload FROM variant WHERE platform=? AND kind='song' AND original=?",(platform,track_id)).fetchone()
+    if not row:
+        raise ValueError('Track is not present in catalog')
+    item=json.loads(row[0])
+    return {'songmid':track_id,'id':track_id,'musicId':track_id,'name':item.get('title') or '',
+            'singer':item.get('artist') or '', 'albumName':item.get('album') or '',
+            'interval':int(item.get('duration') or 0),'hash':item.get('hash') or track_id,'albumId':item.get('albumID') or ''}
+
+
 class Broker(socketserver.ThreadingUnixStreamServer):
     daemon_threads=True
     block_on_close=False
@@ -51,8 +63,11 @@ class Handler(socketserver.StreamRequestHandler):
                 value=request_lx(opts)
                 self.server.count("http_"+str(value["statusCode"]))
                 result={"ok":True,"result":value}
-            except RejectedResponse:
-                result={"ok":False,"error":"metadata_rejected"}
+            except RejectedResponse as exc:
+                # These messages are fixed local policy categories, not upstream response content.
+                detail=str(exc)
+                safe={"invalid URL","unsupported request","endpoint not approved","address not public","binary or multipart not supported","invalid request body","non-metadata response","unsupported encoding","response too large","response length mismatch","invalid JSON"}
+                result={"ok":False,"error":"metadata_rejected:"+detail if detail in safe else "metadata_rejected"}
             except TimeoutError:
                 result={"ok":False,"error":"network_timeout"}
             except (OSError,ValueError,TypeError,KeyError,AttributeError):
@@ -78,6 +93,8 @@ def main():
     if not track_id.isdecimal():
         raise SystemExit("Expected a NetEase catalog ID")
     match=sys.argv[4] if len(sys.argv)==5 else ""
+    info=music_info(track_id)
+    print(json.dumps({"track_id":track_id,"metadata_fields":[k for k,v in info.items() if v]},ensure_ascii=False),flush=True)
     user=pwd.getpwnam("nobody")
     node=shutil.which("node")
     runuser=shutil.which("runuser") or "/usr/sbin/runuser"
@@ -109,8 +126,8 @@ def main():
                 thread.start()
                 try:
                     proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
-                        input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":{"songmid":track_id,"id":track_id,"musicId":track_id}}),
-                        text=True,capture_output=True,timeout=16,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
+                        input=json.dumps({"name":name,"source":"wy","quality":"128k","musicInfo":info}),
+                        text=True,capture_output=True,timeout=26,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                     result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
                 except subprocess.TimeoutExpired:
                     result={"status":"timeout"}
