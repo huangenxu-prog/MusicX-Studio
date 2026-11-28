@@ -27,6 +27,7 @@ STAGE=musicxstudio-lx-stage
 changed=0
 cleanup() {
     rc=$?
+    journalctl -u "$STAGE" -n 35 --no-pager -o cat || true
     systemctl stop "$STAGE" >/dev/null 2>&1 || true
     if [ "$rc" -ne 0 ] && [ "$changed" -eq 1 ]; then
         journalctl -u musicxstudio-lx -n 25 --no-pager -o cat || true
@@ -55,9 +56,14 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
     s.connect("/run/musicxstudio-lx-stage/resolve.sock")
     s.sendall(json.dumps({"track_id":sys.argv[1]}).encode()+b"\n")
     r=json.loads(s.makefile("rb").readline(8193))
-assert r and r["provider"]=="studio-lx" and r.get("source_name"),"Staged worker failed"
+if not r or r.get("provider")!="studio-lx" or not r.get("source_name"):
+    raise SystemExit("Staged worker returned no verified source; see per-phase logs below")
 print("Staged source:",r["source_name"],"host:",urlsplit(r["url"]).hostname,"ms:",round((time.monotonic()-start)*1000))
 PY
+if [ "${STUDIO_LX_STAGE_ONLY:-0}" = 1 ]; then
+    echo "Stage-only test finished; production unchanged"
+    exit 0
+fi
 systemctl stop "$STAGE"
 mkdir -p "$(dirname "$DROPIN")"
 changed=1
