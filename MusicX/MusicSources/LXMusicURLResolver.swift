@@ -108,27 +108,9 @@ struct LXMusicURLResolver: MusicURLResolving, @unchecked Sendable {
         try await resolve(song: song, quality: quality, useCache: true)
     }
 
-    private func resourceCacheKey(for song: MusicSong, quality: MusicQuality) -> String {
-        "studio-playback-resource-v1|\(song.source.rawValue)|\(song.sourceID)|128k"
-    }
-
     private func resolve(song: MusicSong, quality: MusicQuality, useCache: Bool) async throws -> URL {
-        let cacheKey = resourceCacheKey(for: song, quality: quality)
-        if useCache,
-           let cached: ResolvedMusicResource = await MusicCache.shared.value(
-                for: cacheKey, as: ResolvedMusicResource.self
-           ), cached.providerID == "studio-server" {
-            MusicSourceDiagnostics.shared.record(
-                event: "resolve", source: song.source.rawValue,
-                provider: cached.providerID, duration: 0, result: "cache_hit"
-            )
-            return cached.url
-        }
-
-        let resource = try await MusicResourceEngine(session: session)
-            .resolveResource(song: song, quality: quality)
-        await MusicCache.shared.insert(resource, for: cacheKey, ttl: 20)
-        return resource.url
+        // URL expiry is source-dependent. Do not cache a URL for an invented TTL.
+        try await MusicResourceEngine(session: session).resolveResource(song: song, quality: quality).url
     }
 
     /// Entry point used only by the MusicX legacy supplier adapter. It bypasses

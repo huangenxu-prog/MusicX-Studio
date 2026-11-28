@@ -97,7 +97,7 @@ def logged_verify(result):
 
 def resolve_platform(db,bundle,platform,song,quality,fingerprints,item=None):
     """Use the same isolated LX runtime as acceptance, with exact catalog identity."""
-    if platform not in ("tx","kw","kg") or quality!="128k" or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song):
+    if platform not in ("tx","kw","kg") or quality not in ("128k","320k","flac","flac24bit") or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",song):
         return None
     from .lx_metadata_integration import read_only
     from .lx_catalog_metadata import to_anylisten, to_lx
@@ -122,21 +122,22 @@ def resolve_platform(db,bundle,platform,song,quality,fingerprints,item=None):
         if result.get("status")!="candidate":
             event("source_result",platform=platform,fingerprint=fp[:12],status=result.get("status"),failure=result.get("failure"))
             return None
-        verified=check_candidate(result)
-        head=result.get("head_checks",{}).get("https",{})
-        # Generic binary MIME is a transport candidate, not verified audio.
-        # AVPlayer must confirm decoding; do not fetch audio in the server.
-        binary=(platform=="kw" and head.get("status") in (200,206)
-                and head.get("mime")=="application/octet-stream"
-                and head.get("bytes",0)>0 and head.get("accept_ranges") is True)
-        if not (verified or binary):return None
-        u=urlsplit(result["url"])
-        url=urlunsplit(("https",u.hostname,u.path,u.query,""))
-        if not valid_result(Result(Status.OK,url,quality,30)):return None
-        event("source_result",platform=platform,fingerprint=fp[:12],status="head_verified" if verified else "binary_candidate")
-        return dict(url=url,track_id=song,resolved_source=platform,quality=quality,expires_in=30,
-                    provider="studio-lx",source_name=meta["name"],media_verified=verified)
-    return first_verified(sources,attempt,lambda result:True,budget=12,on_error=log_source_error)
+        # URL-only handoff: keep the original HTTPS URL; the player checks
+        # actual media playback. An unknown expiration is not a fabricated TTL.
+        url=result["url"]
+        if not valid_result(Result(Status.OK,url,quality,0)):return None
+        event("source_result",platform=platform,fingerprint=fp[:12],status="candidate")
+        return dict(url=url,track_id=song,resolved_source=platform,quality=quality,expires_in=0,
+                    provider="studio-lx",source_name=meta["name"])
+    # Match upstream LX's ordered source selection rather than a global race.
+    # Each isolated attempt retains its own bounded runtime.
+    for fp in sources:
+        try:
+            answer=attempt(fp)
+            if answer:return answer
+        except Exception as exc:
+            log_source_error(fp,exc)
+    return None
 
 
 class LocalHandler(socketserver.StreamRequestHandler):
@@ -193,7 +194,7 @@ def main():
     if os.geteuid()!=0 or not 1<=len(fingerprints)<=10 or any(len(fp)!=64 or any(c not in "0123456789abcdef" for c in fp) for fp in fingerprints):raise SystemExit("Invalid worker configuration")
     p=pathlib.Path(sock)
     if p.exists():p.unlink()
-    with socketserver.UnixStreamServer(sock,LocalHandler) as server:
+    with socketserver.ThreadingUnixStreamServer(sock,LocalHandler) as server:
         server.db=db
         server.bundle=pathlib.Path(bundle)
         server.fingerprint=fingerprints[0]

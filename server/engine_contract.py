@@ -56,7 +56,7 @@ def valid_result(result):
         return (u.scheme == "https" and bool(u.hostname) and not u.username and
                 not u.password and u.port in (None,443) and not u.fragment and
                 result.quality in ("128k","320k","flac","flac24bit") and
-                0 < result.expires_in <= 300)
+                0 <= result.expires_in <= 300)
     except ValueError:
         return False
 

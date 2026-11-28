@@ -298,7 +298,7 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
         let supported: [MusicSource] = [.netease, .qq, .kuwo, .kugou]
         let raw = UserDefaults.standard.string(forKey: "studioServer") ?? StudioServer.defaultAddress
         let configuredAddress = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? StudioServer.defaultAddress : raw
-        guard supported.contains(song.source), quality == .standard,
+        guard supported.contains(song.source),
               let server = StudioServer(configuredAddress, session: session),
               song.sourceID.range(of: song.source == .netease ? "^[1-9][0-9]{0,18}$" : "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil
         else { return nil }
@@ -336,7 +336,7 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
         }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         guard reply.track_id == song.sourceID, reply.resolved_source == song.source.rawValue,
-              reply.expires_in > 0, reply.expires_in <= 300,
+              reply.expires_in >= 0, reply.expires_in <= 300,
               let components = URLComponents(url: reply.url, resolvingAgainstBaseURL: false),
               components.scheme?.lowercased() == "https",
               components.user == nil, components.password == nil,
@@ -387,7 +387,8 @@ struct MusicResourceEngine {
         let provider = StudioNativeAudioProvider(session: session)
         let started = Date()
         do {
-            guard let resource = try await provider.resolve(song: song, quality: .standard),
+            let requestedQuality: MusicQuality = song.source == .netease ? .standard : quality
+            guard let resource = try await provider.resolve(song: song, quality: requestedQuality),
                   Self.isValidStreamURL(resource.url) else {
                 throw MusicSourceError.noPlayableURL(source: song.source, details: "Studio 服务端未返回可用地址")
             }
@@ -395,7 +396,7 @@ struct MusicResourceEngine {
             MusicSourceDiagnostics.shared.record(
                 event: "resource-provider", source: song.source.rawValue,
                 provider: resource.providerID, duration: Date().timeIntervalSince(started),
-                result: "server_selected", detail: "track_id=\(song.sourceID); quality=128k"
+                result: "server_selected", detail: "track_id=\(song.sourceID); quality=\(requestedQuality.rawValue)"
             )
             return resource
         } catch {

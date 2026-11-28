@@ -1,7 +1,7 @@
 name: MusicX Studio server
 on:
   push:
-    branches: [main]
+    branches: [main, cleanup/lx-upstream-alignment]
     paths:
       - 'server/**'
       - '.github/workflows/studio-server.yml'

@@ -1,7 +1,7 @@
 name: Studio LX playback integration
 on:
   push:
-    branches: [main]
+    branches: [main, cleanup/lx-upstream-alignment]
     paths:
       - 'server/lx_local_worker.py'
       - 'server/lx_dispatch.py'

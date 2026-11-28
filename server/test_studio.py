@@ -179,7 +179,8 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(ipc.call_args.args[1]["songId"],42)
             self.assertNotIn("unrelated",ipc.call_args.args[1])
             self.assertEqual(resolve_configured_track("tx","124","128k",item).status,Status.NO_MATCH)
-            self.assertEqual(resolve_configured_track("tx","123","flac").status,Status.NO_MATCH)
+            with patch("server.studio_playback.resolve_local",return_value={"url":"https://audio.example.com/test.flac","quality":"flac","expires_in":0}):
+                self.assertEqual(resolve_configured_track("tx","123","flac",item).status,Status.OK)
         good=Result(Status.OK,"https://audio.example.com/test.mp3","128k",60)
         with patch("server.app.resolve_configured_track",return_value=good) as backend:
             for platform in ("tx","kw","kg"):
