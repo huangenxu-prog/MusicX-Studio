@@ -6,6 +6,11 @@ on:
       - main
       - ios/initial-scaffold
       - home/final-design-asset-pass
+      - feature/official-collections-dual-source
+      - test/build-486-complete-source
+      - test/ui-build-486-exact
+      - feature/light-skin-repeat-one-20261123
+      - feature/light-design-fidelity-20261123
   workflow_dispatch:
 
 permissions:
@@ -25,10 +30,20 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app
 
-      - name: Test Studio cache and source identity
+      - name: Test library playback queue
         run: |
-          swiftc -parse-as-library MusicX/MusicSources/MusicSourceModels.swift MusicX/Features/Home/StudioFeed.swift scripts/studio-tests/StudioRegression.swift -o "$RUNNER_TEMP/studio-tests"
-          "$RUNNER_TEMP/studio-tests"
+          swiftc MusicX/Features/Home/LibraryQueue.swift \
+            MusicX/MusicSources/MusicSourceModels.swift \
+            tests/main.swift -o /tmp/test-library-queue
+          /tmp/test-library-queue
+
+      - name: Test LX source restore and crash recovery
+        run: |
+          swiftc -parse-as-library \
+            MusicX/ResourceEngine/LXCompatibility/LXSourceLibrary.swift \
+            tests/source-archive.swift \
+            -o /tmp/test-source-archive
+          /tmp/test-source-archive
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -50,6 +65,14 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Smoke test LX JavaScriptCore bridge on macOS
+        run: |
+          swiftc -framework JavaScriptCore \
+            MusicX/ResourceEngine/LXCompatibility/LXSourceScriptHost.swift \
+            scripts/test-lx-bridge.swift \
+            -o /tmp/test-lx-bridge
+          /tmp/test-lx-bridge
+
       - name: Archive for physical iOS devices (unsigned)
         run: |
           xcodebuild \
@@ -63,9 +86,19 @@ jobs:
 
       - name: Verify archived background audio configuration
         run: |
-          test -s build/MusicX.xcarchive/Products/Applications/MusicX.app/Settings.bundle/Root.plist
+          python3 - <<'PYCODE'
+          import json
+          from pathlib import Path
+          bundle = Path('build/MusicX.xcarchive/Products/Applications/MusicX.app/BundledLXSources.json')
+          scripts = json.loads(bundle.read_text())
+          assert len(scripts) == 4, 'Built-in LX sources missing from IPA'
+          assert {s['id'] for s in scripts} == {'builtin-xinghai', 'builtin-hello-world', 'builtin-fish', 'builtin-hyw'}, 'Wrong LX source identities'
+          assert all(s['contents'].strip() for s in scripts)
+          print('Verified four bundled LX scripts in archived app')
+          PYCODE
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist | grep -qx audio
+          /usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSExceptionDomains:yinyue.haitangw.net:NSExceptionAllowsInsecureHTTPLoads' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist | grep -qx true
 
       - name: Package unsigned IPA
         run: |

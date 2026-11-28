@@ -1,6 +1,6 @@
 import Foundation
 
-enum MusicSource: String, Codable, CaseIterable, Identifiable {
+enum MusicSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case netease = "wy"
     case qq = "tx"
     case kuwo = "kw"
@@ -28,7 +28,7 @@ enum MusicSource: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum MusicQuality: String, CaseIterable, Identifiable {
+enum MusicQuality: String, CaseIterable, Identifiable, Sendable {
     case standard = "128k"
     case high = "320k"
     case lossless = "flac"
@@ -53,10 +53,78 @@ enum MusicQuality: String, CaseIterable, Identifiable {
         case .hires: "999"
         }
     }
+
+    /// Prefer the user's choice when the JS script advertises it, then
+    /// gracefully fall back to a format that the script actually supports.
+    /// Scripts with no quality metadata retain the previous 320k default.
+    func lxQuality(supported: [String]) -> String {
+        guard !supported.isEmpty else { return "320k" }
+        let priority: [String]
+        switch self {
+        case .standard:
+            priority = ["128k", "320k", "flac", "flac24bit"]
+        case .high:
+            priority = ["320k", "128k", "flac", "flac24bit"]
+        case .lossless:
+            priority = ["flac", "flac24bit", "320k", "128k"]
+        case .hires:
+            priority = ["flac24bit", "flac", "320k", "128k"]
+        }
+        return priority.first(where: { supported.contains($0) }) ?? supported[0]
+    }
+}
+
+/// Describes why a collection appeared in a platform catalog. Search results are
+/// deliberately distinct from editorial or platform-recommended collections.
+enum MusicPlaylistProvenance: String, Codable, Hashable, Sendable {
+    case officialEditorial
+    case platformRecommended
+    case categoryFeatured
+    case searchResult
+}
+
+/// A playlist returned by a provider. Playlist IDs are provider-specific.
+struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
+    let source: MusicSource
+    let sourceID: String
+    let name: String
+    let creator: String?
+    let description: String?
+    let artworkURL: URL?
+    let trackCount: Int?
+    var provenance: MusicPlaylistProvenance? = nil
+
+    var id: String { "\(source.rawValue):playlist:\(sourceID)" }
+}
+
+/// Saved imported playlist data, including its original track ordering.
+/// Local renaming is independent of the original platform title.
+struct ImportedPlaylistSnapshot: Codable, Identifiable {
+    let playlist: MusicPlaylist
+    let songs: [MusicSong]
+    var customName: String? = nil
+
+    var id: String { playlist.id }
+    var displayName: String { customName ?? playlist.name }
+    var displayPlaylist: MusicPlaylist {
+        MusicPlaylist(source: playlist.source, sourceID: playlist.sourceID,
+                      name: displayName, creator: playlist.creator,
+                      description: playlist.description, artworkURL: playlist.artworkURL,
+                      trackCount: playlist.trackCount, provenance: playlist.provenance)
+    }
+}
+
+/// Versioned portable metadata backup (no audio files).
+struct MusicXBackup: Codable {
+    let format: String
+    let version: Int
+    let createdAt: Date
+    let favoriteSongs: [MusicSong]
+    let importedPlaylists: [ImportedPlaylistSnapshot]
 }
 
 /// IDs are source-specific. Never pass a QQ mid to a NetEase resolver.
-struct MusicSong: Identifiable, Codable, Hashable {
+struct MusicSong: Identifiable, Codable, Hashable, Sendable {
     var id: String { "\(source.rawValue):\(sourceID)" }
 
     let source: MusicSource
@@ -70,6 +138,7 @@ struct MusicSong: Identifiable, Codable, Hashable {
     var albumID: String?
     var pictureID: String?
     var lyricID: String?
+    var copyrightID: String? = nil
 }
 
 enum MusicSourceError: LocalizedError {
@@ -91,4 +160,38 @@ enum MusicSourceError: LocalizedError {
 
 protocol MusicURLResolving {
     func resolve(song: MusicSong, quality: MusicQuality) async throws -> URL
+}
+
+
+// Deterministic chart fusion: preserve each provider's rank, skip duplicates,
+// and alternate accepted songs rather than alternating rejected candidates.
+enum MusicChartFusion {
+    static func merge(netease: [MusicSong], qq: [MusicSong], limit: Int) -> [MusicSong] {
+        guard limit > 0 else { return [] }
+        let groups = [netease.filter { $0.source == .netease }, qq.filter { $0.source == .qq }]
+        var positions = [0, 0]
+        var output: [MusicSong] = []
+        var seen = Set<String>()
+        func normalize(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+                .filter { $0.isLetter || $0.isNumber }
+        }
+        while output.count < limit {
+            var added = false
+            for provider in groups.indices {
+                while positions[provider] < groups[provider].count {
+                    let song = groups[provider][positions[provider]]
+                    positions[provider] += 1
+                    let title = normalize(song.title)
+                    guard !title.isEmpty, seen.insert(title + "|" + normalize(song.artist)).inserted else { continue }
+                    output.append(song)
+                    added = true
+                    break
+                }
+                if output.count == limit { break }
+            }
+            if !added { break }
+        }
+        return output
+    }
 }

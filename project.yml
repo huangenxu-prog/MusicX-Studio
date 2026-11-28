@@ -14,24 +14,48 @@ targets:
     platform: iOS
     sources:
       - path: MusicX
+        excludes: [CloudSources.json]
     info:
       path: MusicX/Info.plist
       properties:
-        CFBundleShortVersionString: "2.338"
-        CFBundleVersion: "338"
+        CFBundleShortVersionString: "2.343"
+        CFBundleVersion: "344"
         UILaunchStoryboardName: LaunchScreen
         UIBackgroundModes:
           - audio
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true # LX compatibility test only; revert before production
+          NSExceptionDomains:
+            yinyue.haitangw.net:
+              NSExceptionAllowsInsecureHTTPLoads: true
+              NSIncludesSubdomains: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.musicx
-        MARKETING_VERSION: "2.338"
-        CURRENT_PROJECT_VERSION: "338"
-        INFOPLIST_KEY_CFBundleShortVersionString: "2.338"
-        INFOPLIST_KEY_CFBundleVersion: "338"
+        MARKETING_VERSION: "2.343"
+        CURRENT_PROJECT_VERSION: "344"
+        INFOPLIST_KEY_CFBundleShortVersionString: "2.343"
+        INFOPLIST_KEY_CFBundleVersion: "344"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_KEY_UILaunchStoryboardName: LaunchScreen
         SWIFT_EMIT_LOC_STRINGS: YES
         TARGETED_DEVICE_FAMILY: "1"
-# Build 338: restore approved home design reference.
+  QueueUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [QueueUITests]
+    dependencies:
+      - target: MusicX
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.musicx.queueuitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MusicX
+schemes:
+  MusicX:
+    build:
+      targets:
+        MusicX: all
+    test:
+      targets: [QueueUITests]
