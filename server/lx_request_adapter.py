@@ -6,7 +6,7 @@ Only bounded public HTTPS metadata responses are consumed.
 import json
 import http.client
 import socket
-from urllib.parse import urlsplit, urlencode
+from urllib.parse import urlsplit, urlencode, urljoin
 from .lx_metadata_transport import PinnedHTTPS
 from .lx_network_policy import public_addresses, MAX_RESPONSE_BYTES
 from .lx_metadata_response import RejectedResponse
@@ -19,7 +19,7 @@ class PinnedHTTP(http.client.HTTPConnection):
     def connect(self):
         self.sock=socket.create_connection((self.address,80),self.timeout)
 
-def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=PinnedHTTPS, allow_http=False, timeout_cap=5):
+def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=PinnedHTTPS, allow_http=False, timeout_cap=5, redirect_budget=0, upstream_defaults=False):
     from .lx_network_policy import authorize
     url=opts["url"]
     method=str(opts.get("method") or "GET").upper()
@@ -44,7 +44,7 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
     if plain and any(k in headers for k in ("authorization","cookie","x-api-key","api-key")):
         raise RejectedResponse("plaintext credential header")
     headers["accept-encoding"]="identity"
-    headers.setdefault("user-agent","MusicX-Studio")
+    headers.setdefault("user-agent", "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36" if upstream_defaults else "MusicX-Studio")
     body=None
     if opts.get("binary") is not None or opts.get("formdata") is not None:
         raise RejectedResponse("binary or multipart not supported")
@@ -56,6 +56,7 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
         headers.setdefault("content-type","application/x-www-form-urlencoded")
     elif opts.get("text") is not None:
         body=str(opts["text"]).encode()
+        if upstream_defaults:headers.setdefault("content-type","text/plain")
     elif isinstance(opts.get("body"),str):
         body=opts["body"].encode("utf-8")
     elif opts.get("body") is not None:
@@ -70,6 +71,21 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
         response=conn.getresponse()
         try:
             result={"statusCode":response.status,"statusMessage":http.client.responses.get(response.status,""),"headers":{k.lower():v for k,v in response.headers.items()},"body":None}
+            if response.status in (301,302,303,307,308) and redirect_budget>0 and response.headers.get("Location"):
+                target=urljoin(url,response.headers["Location"])
+                dest=urlsplit(target)
+                # Redirects are revalidated; only metadata requests, never media transfer.
+                if (dest.scheme,dest.hostname,dest.port)!=(u.scheme,u.hostname,u.port):
+                    if any(k in headers for k in ("authorization","cookie","x-api-key","api-key")) or method=="POST":
+                        raise RejectedResponse("cross-origin credential redirect")
+                follow={**opts,"url":target}
+                if response.status==303 or (response.status in (301,302) and method=="POST"):
+                    follow["method"]="GET"
+                    for key in ("json","form","text","body","binary","formdata"):follow.pop(key,None)
+                    follow["headers"]={k:v for k,v in (opts.get("headers") or {}).items() if k.lower() not in ("content-type","content-length")}
+                response.close()
+                conn.close()
+                return request_lx(follow,endpoints=endpoints,resolve=resolve,connection=connection,allow_http=allow_http,timeout_cap=timeout_cap,redirect_budget=redirect_budget-1,upstream_defaults=upstream_defaults)
             if method=="HEAD" or response.status in (204,304) or 300<=response.status<400:
                 return result
             mime=response.headers.get("Content-Type","").split(";",1)[0].strip().lower()
