@@ -85,19 +85,78 @@ def self_test():
         assert status=="stale" and "songId" not in row
         row,status=enrich("kg","x",base,c,now=101)
         assert status=="miss" and "hash" not in row and "songId" not in row
+    with sqlite3.connect(":memory:") as catalog, sqlite3.connect(":memory:") as cache:
+        catalog.execute("CREATE TABLE variant(platform,kind,original,payload)")
+        cache.execute("CREATE TABLE metadata(platform,original,fields,checked)")
+        for song in ("1","2","3"):
+            catalog.execute("INSERT INTO variant VALUES('wy','song',?,?)",(song,json.dumps({"title":"Fixture","duration":120})))
+            cache.execute("INSERT INTO metadata VALUES('wy',?,?,?)",(song,json.dumps({"qualitys":{"128k":{"sizeStr":"100"}}}),int(time.time())))
+        calls=[]
+        def check(song):
+            calls.append(song)
+            return "allowed" if song=="2" else "not_explicitly_public"
+        chosen,stats=select_sample(catalog,cache,check)
+        assert chosen[0]=="2" and calls==["1","2"]
+        assert stats=={"not_explicitly_public":1,"allowed":1}
+        calls.clear()
+        chosen,stats=select_sample(catalog,cache,check,limit=1)
+        assert chosen is None and calls==["1"]
+        assert classify_native({"code":200,"data":[{"id":1,"code":200,"fee":1}]},"1")=="not_explicitly_public"
+        assert classify_native({"code":200,"data":[{"id":1,"code":200,"fee":0,"freeTrialInfo":{}}]},"1")=="trial_or_denial"
+        assert classify_native({"code":200,"data":[{"id":1,"code":200,"fee":0,"br":320000}]},"1")=="quality_not_confirmed"
     print("METADATA_INTEGRATION_SELF_TEST_OK",flush=True)
 
-def native_gate(song):
-    from .playback_probe import native_request
+def classify_native(data, song):
+    """Require the existing public standard-quality authorization gate."""
     from .playback import authorized_url
-    data = native_request(song)
-    result = authorized_url(data,song)
-    rows = data.get("data",[]) if isinstance(data,dict) else []
-    row = next((r for r in rows if str(r.get("id"))==song),{})
+    if not isinstance(data,dict) or data.get("code") != 200:
+        return "api_not_confirmed"
+    rows = data.get("data") or []
+    row = next((r for r in rows if isinstance(r,dict) and str(r.get("id"))==song),{})
+    if row.get("code") != 200:
+        return "track_not_confirmed"
+    if row.get("fee") != 0:
+        return "not_explicitly_public"
     privilege = row.get("freeTrialPrivilege") or {}
-    return bool(result and row.get("fee")==0 and row.get("freeTrialInfo") is None
-                and privilege.get("resConsumable") is not False
-                and row.get("br")==128000)
+    if row.get("freeTrialInfo") is not None or privilege.get("resConsumable") is False:
+        return "trial_or_denial"
+    if row.get("br") != 128000:
+        return "quality_not_confirmed"
+    if not authorized_url(data,song):
+        return "native_url_not_confirmed"
+    return "allowed"
+
+def native_status(song):
+    from .playback_probe import native_request
+    try:
+        return classify_native(native_request(song),song)
+    except (OSError,ValueError,TypeError,AttributeError,KeyError):
+        return "native_check_error"
+
+def native_gate(song):
+    return native_status(song) == "allowed"
+
+def select_sample(catalog, cache, check=native_status, limit=12):
+    """Check distinct songs with complete metadata, never retry rejected IDs."""
+    stats = Counter()
+    seen = set()
+    for song,payload in catalog.execute(
+        "SELECT original,payload FROM variant WHERE platform='wy' AND kind='song' ORDER BY original"
+    ):
+        song = str(song)
+        if song in seen or not re.fullmatch(r"[1-9][0-9]{0,18}",song):
+            continue
+        enriched,status = enrich("wy",song,json.loads(payload),cache)
+        if status != "hit" or "128k" not in enriched["types"]:
+            continue
+        if len(seen) >= limit:
+            break
+        seen.add(song)
+        reason = check(song)
+        stats[reason] += 1
+        if reason == "allowed":
+            return (song,enriched),dict(stats)
+    return None,dict(stats)
 
 def compare(catalog, cache):
     from .lx_dispatch import bundled_sources, eligible_sources
@@ -114,23 +173,12 @@ def compare(catalog, cache):
         if len(matches)!=1:
             raise ValueError("Expected one configured source for "+label)
         selected.append(matches[0])
-    chosen=None
-    # Only a small number of public native samples; no retries on denied tracks.
-    for song,payload in catalog.execute("SELECT original,payload FROM variant WHERE platform='wy' AND kind='song' ORDER BY original"):
-        if not re.fullmatch(r"[1-9][0-9]{0,18}",str(song)):
-            continue
-        enriched,status=enrich("wy",song,json.loads(payload),cache)
-        if status!="hit" or "128k" not in enriched["types"]:
-            continue
-        if chosen is None:
-            chosen=(str(song),enriched)
-            break
+    chosen,stats=select_sample(catalog,cache)
+    print(json.dumps({"native_sample_checks":stats,"checked":sum(stats.values()),"limit":12},ensure_ascii=False),flush=True)
     if not chosen:
-        print("NO_METADATA_SAMPLE");return
-    song,enriched=chosen
-    if not native_gate(song):
-        print("NATIVE_PUBLIC_AUTHORIZATION_NOT_CONFIRMED; no LX requests performed",flush=True)
+        print("NO_AUTHORIZED_METADATA_SAMPLE; no LX requests performed",flush=True)
         return
+    song,enriched=chosen
     baseline=music_info(song,catalog_path=CATALOG)
     print(json.dumps({"sample":song,"native_public_gate":True,"baseline_fields":sorted(baseline),
                       "enriched_fields":sorted(enriched)},ensure_ascii=False),flush=True)
