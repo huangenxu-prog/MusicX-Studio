@@ -70,6 +70,12 @@ def record(db, item):
     rid = found[0] if found else None
     # Conservative: exact full versioned title, artist credits and album, then duration.
     signature = dump([norm(item.get(key)) for key in ("title","artist","album")])
+    if not rid and (p,k)==("kg","song") and item.get("hash"):
+        legacy=db.execute("SELECT rid FROM variant WHERE platform='kg' AND kind='song' AND original=?",
+                          (item["hash"],)).fetchone()
+        if legacy:
+            rid=legacy[0]
+            db.execute("DELETE FROM variant WHERE platform='kg' AND kind='song' AND original=?",(item["hash"],))
     if not rid and k == "song" and item.get("duration") and all(item.get(x) for x in ("artist","album")):
         for row in db.execute("""SELECT r.id,v.payload,v.platform FROM resource r JOIN variant v ON v.rid=r.id
                                   WHERE r.signature=? AND r.kind='song'""", (signature,)):

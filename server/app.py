@@ -1,10 +1,9 @@
 from contextlib import contextmanager
-from hashlib import scrypt
+from hashlib import scrypt, sha256
 from hmac import compare_digest
 import json
 import os
 from pathlib import Path
-import secrets
 from typing import Literal
 from uuid import uuid4
 
@@ -57,14 +56,17 @@ async def headers(req,call):
 @app.get("/api/v1/home")
 def home(req:Request):
     with database() as db:
-        row=db.execute("SELECT id,body FROM release ORDER BY id DESC LIMIT 1").fetchone()
+        row=db.execute("SELECT id,body,config FROM release ORDER BY id DESC LIMIT 1").fetchone()
     if not row:
         raise HTTPException(503,"尚无已发布内容")
-    etag=f'"studio-{row[0]}"'
+    token="studio-"+str(row[0])+"-"+sha256(row[1].encode()).hexdigest()[:20]
+    etag='"'+token+'"'
+    empty=not any(c["enabled"] for c in json.loads(row[2]))
     headers={"ETag":etag,"Cache-Control":"no-cache"}
     if req.headers.get("if-none-match")==etag:
         return Response(status_code=304,headers=headers)
-    return Response('{"schema":1,"revision":'+str(row[0])+',"sections":'+row[1]+'}',media_type="application/json",headers=headers)
+    prefix=cat.dump(dict(schema=1,revision=row[0],cacheTag=token,intentionallyEmpty=empty))
+    return Response(prefix[:-1]+',"sections":'+row[1]+'}',media_type="application/json",headers=headers)
 
 
 @app.get("/api/v1/items/{rid}")

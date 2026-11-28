@@ -81,7 +81,7 @@ def board(platform, feed):
     else:
         d = request("https://mobileservice.kugou.com/api/v3/rank/song", rankid=rid, page=1, pagesize=30)
         title = "酷狗 TOP500"
-        songs = [entity("kg", "song", x["hash"], x["songname"], names(x["authors"], "author_name"),
+        songs = [entity("kg", "song", x["audio_id"], x["songname"], names(x["authors"], "author_name"),
                         hash=x["hash"], album=x.get("remark"), albumID=str(x.get("album_id") or ""),
                         duration=x.get("duration")) for x in d["data"]["info"]]
     songs = [s for s in songs if s["artist"]]

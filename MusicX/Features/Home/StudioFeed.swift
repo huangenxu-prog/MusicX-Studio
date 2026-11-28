@@ -35,6 +35,8 @@ struct StudioSection: Decodable, Identifiable {
 
 struct StudioFeed: Decodable {
     let schema: Int
+    let cacheTag: String?
+    let intentionallyEmpty: Bool?
     let revision: Int
     let sections: [StudioSection]
 }
@@ -62,6 +64,7 @@ struct StudioServer {
     private func decode(_ data: Data) throws -> StudioFeed {
         let value = try JSONDecoder().decode(StudioFeed.self, from: data)
         guard value.schema == 1, value.sections.count <= 32,
+              value.intentionallyEmpty == true || value.sections.contains(where: { !$0.items.isEmpty }),
               Set(value.sections.map(\.id)).count == value.sections.count,
               value.sections.allSatisfy({ Set($0.items.map(\.id)).count == $0.items.count })
         else { throw URLError(.cannotParseResponse) }
@@ -75,7 +78,10 @@ struct StudioServer {
     func refresh(previous: StudioFeed?) async throws -> StudioFeed {
         var request = URLRequest(url: base.appendingPathComponent("api/v1/home"))
         request.timeoutInterval = 12
-        if let previous { request.setValue("\"studio-\(previous.revision)\"", forHTTPHeaderField: "If-None-Match") }
+        if let previous {
+            let tag = previous.cacheTag ?? "studio-\(previous.revision)"
+            request.setValue("\"\(tag)\"", forHTTPHeaderField: "If-None-Match")
+        }
         let (data, response) = try await session.data(for: request)
         if (response as? HTTPURLResponse)?.statusCode == 304, let previous { return previous }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }

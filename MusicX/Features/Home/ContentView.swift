@@ -410,7 +410,7 @@ struct ContentView: View {
                     savePlaybackSession()
                 } else {
                     scheduleSleepTimer()
-                    Task { await loadHomeSongs(); await loadOfficialCollections() }
+                    // The foreground catalogue task handles both Studio and legacy refresh.
                 }
             }
             .onChange(of: sleepTimerDeadline) { _, _ in

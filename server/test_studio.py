@@ -116,6 +116,14 @@ class StudioTest(unittest.TestCase):
         with self.db:c.rollback(self.db,old["revision"])
         self.assertEqual(key(self.client.get("/api/v1/home").json()),key(old))
 
+    def test_kugou_native_id_and_legacy_hash_alias(self):
+        old=dict(song("kg","original-hash"),hash="original-hash")
+        new=dict(old,sourceID="12345")
+        rid=c.record(self.db,old)
+        self.assertEqual(c.record(self.db,new),rid)
+        item=c.materialize(self.db,rid,["kg"])
+        self.assertEqual((item["sourceID"],item["hash"]),("12345","original-hash"))
+
     def test_backup(self):
         directory=Path(self.tmp.name)/"backup"
         backup(self.db,directory)

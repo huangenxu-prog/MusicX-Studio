@@ -298,6 +298,7 @@ struct MXLightDetail: View {
 
     private var title: String {
         switch route {
+        case .studio(let dest): dest.title
         case .daily: "每日推荐"
         case .featuredPick: "我喜欢"
         case .charts: "排行榜"
@@ -455,6 +456,7 @@ struct MXLightDetail: View {
         let catalog = MusicCatalogSearchEngine()
         do {
             switch route {
+            case .studio(let dest): tracks = try await dest.load()
             case .daily:
                 tracks = try await PlatformCollectionCatalog().firstTwoPlatformRecommendations(count: 50)
             case .featuredPick:
