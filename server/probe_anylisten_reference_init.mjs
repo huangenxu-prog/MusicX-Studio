@@ -44,12 +44,15 @@ try{
   const before=await getConfig();
   if((before.enabledScripts??[]).length||before.enabledCache===true)throw new Error('Expected disabled sources and cache');
   const names=process.argv.slice(2);
-  if(!names.length)names.push('HYWmusic','非常刀');
-  const sources=names.map(name=>{
-    const found=(before.importedScriptSources??[]).filter(s=>s.name.toLowerCase().includes(name.toLowerCase()));
+  const imported=before.importedScriptSources??[];
+  if(!names.length&&imported.length!==9)throw new Error('Expected all nine imported sources');
+  const sources=names.length?names.map(name=>{
+    const found=imported.filter(s=>s.name.toLowerCase().includes(name.toLowerCase()));
     if(found.length!==1)throw new Error('Source name missing or ambiguous: '+name);
     return found[0];
-  });
+  }):imported;
+  const matrix=[];
+  const platforms=['wy','tx','kw','kg'];
   const getLogs=async()=>{
     const rows=await remote.getExtensionLastLogs(extId);
     const logs=rows.find(r=>r.id===extId)?.logs??'';
@@ -75,10 +78,16 @@ try{
       }
       if(relevant.some(l=>l.includes('Init failed:'))){status='INIT_FAILED';break;}
     }
-    console.log(source.name+': '+status+(capabilities?' | '+capabilities:''));
+    const declared=Object.fromEntries(capabilities.split('; ').filter(Boolean).map(v=>v.split(':')));
+    const cells=Object.fromEntries(platforms.map(p=>[p,status!=='INIT_OK'?status:
+      declared[p]?{status:'declared',qualities:declared[p].split('|')}:capabilities?'not_declared':'capabilities_unknown']));
+    matrix.push({name:source.name,id:source.id,initialization:status,platforms:cells});
+    console.log(JSON.stringify(matrix.at(-1)));
     await remote.updateExtensionSettings(extId,{enabledScripts:[]});
     await sleep(1000);
   }
+  console.log('SOURCE_PLATFORM_MATRIX '+JSON.stringify(matrix));
+  console.log('INITIALIZATION_SUMMARY '+JSON.stringify({tested:matrix.length,ok:matrix.filter(s=>s.initialization==='INIT_OK').length,declaredPairs:matrix.reduce((n,s)=>n+Object.values(s.platforms).filter(p=>p?.status==='declared').length,0),playbackVerified:0}));
 }finally{
   clearTimeout(timer);
   try{
