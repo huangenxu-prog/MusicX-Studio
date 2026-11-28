@@ -51,5 +51,13 @@ if (process.env.STUDIO_LX_BRIDGE_TEST === '1') {
   context.studioMetadataRequest = opts => JSON.parse(execFileSync('python3',['-m','server.lx_bridge_probe'],{input:JSON.stringify(opts),encoding:'utf8',cwd:process.cwd(),timeout:10000}));
   assert.equal(await api.exposeObject.getMusicUrl({source:'wy',songmid:'42'},'128k'),'https://audio.example.invalid/fixture.mp3');
   console.log('LX callback to Python metadata transport and back passed');
+  const liveFixture=fixture.replace('https://metadata.example.invalid/fixture','https://api.github.com/repos/any-listen/any-listen-extension-lx-api-source-loader').replace('resolve(body.url)','resolve(body.html_url)');
+  const liveContext=vm.createContext({studioMetadataRequest:context.studioMetadataRequest},{codeGeneration:{strings:false,wasm:false}});
+  vm.runInContext(bundle,liveContext,{timeout:2000});
+  const live=liveContext.LXHarness;
+  await live.exposeObject.setupEnv({name:'Public metadata test'},liveFixture);
+  vm.runInContext(liveFixture,liveContext,{timeout:2000});
+  assert.equal(await live.exposeObject.getMusicUrl({source:'wy',songmid:'42'},'128k'),'https://github.com/any-listen/any-listen-extension-lx-api-source-loader');
+  console.log('Actual LX callback through HTTPS metadata transport passed; not an audio URL');
 }
 console.log('Upstream preload: registration, metadata bridge, URL result and error path passed (offline fixture only).');
