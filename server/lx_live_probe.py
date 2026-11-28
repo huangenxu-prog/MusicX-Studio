@@ -146,7 +146,7 @@ def resolve_script(body, meta, info, platform, quality="128k", *, bundle=None):
             try:
                 proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
                     input=json.dumps({"name":meta["name"],"source":platform,"quality":quality,
-                                      "musicInfo":info,"returnURL":True,"compatibilityProbe":True}),
+                                      "musicInfo":info,"returnURL":True,"compatibilityProbe":True,"brokerTimeoutMs":14000}),
                     text=True,capture_output=True,timeout=28,cwd=work,
                     env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                 result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
@@ -158,6 +158,8 @@ def resolve_script(body, meta, info, platform, quality="128k", *, bundle=None):
                 broker.shutdown()
             with broker.lock:
                 result["broker_statuses"]=dict(broker.statuses)
+                result["request_failures"]=[{k:r[k] for k in ("scheme","method","error") if k in r}
+                                            for r in broker.trace if "error" in r]
     return result
 
 def check_candidate(result):
@@ -182,6 +184,10 @@ def check_candidate(result):
                              redirect_budget=0 if allow_http else 3,upstream_defaults=True)
             mime=reply["headers"].get("content-type","").split(";",1)[0].lower()
             checks[label]={"status":reply["statusCode"],"mime":mime[:80]}
+            length=reply["headers"].get("content-length","")
+            if length.isdecimal() and len(length)<=15:
+                checks[label]["bytes"]=int(length)
+            checks[label]["accept_ranges"]=reply["headers"].get("accept-ranges","").lower()=="bytes"
             return reply["statusCode"] in (200,206) and mime.startswith("audio/")
         except (OSError,ValueError,TypeError,KeyError,AttributeError,RejectedResponse) as exc:
             checks[label]={"error":type(exc).__name__}

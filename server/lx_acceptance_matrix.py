@@ -80,12 +80,13 @@ def select_sample(catalog,cache,platform,requested=None):
     candidates.sort(key=lambda x:("128k" not in x[1]["types"],x[0]))
     return (candidates[0][0],candidates[0][1]) if candidates else None
 
-def run(platforms, ids):
+def run(platforms, ids, source_filters=()):
     configured=sources()
     totals=Counter()
     with closing(read_only(CATALOG)) as catalog, closing(read_only(CACHE)) as cache:
         for platform in platforms:
-            group=[(meta,body) for meta,body,enabled in configured if platform in enabled]
+            group=[(meta,body) for meta,body,enabled in configured if platform in enabled
+                   and (not source_filters or any(meta["name"].startswith(prefix) for prefix in source_filters))]
             sample=select_sample(catalog,cache,platform,ids.get(platform))
             print(json.dumps({"platform":platform,"enabled_sources":len(group),
                               "sample":sample[0] if sample else None},ensure_ascii=False),flush=True)
@@ -102,7 +103,8 @@ def run(platforms, ids):
                 # Do not expose URLs, tokens, script contents or upstream bodies.
                 print(json.dumps({"source":meta["name"],"platform":platform,"status":status,
                                   "failure":result.get("failure"),"scheme":result.get("scheme"),"ms":result.get("ms"),
-                                  "head":result.get("head_checks",{}),"broker":result.get("broker_statuses",{})},ensure_ascii=False),flush=True)
+                                  "head":result.get("head_checks",{}),"broker":result.get("broker_statuses",{}),
+                                  "request_failures":result.get("request_failures",[])},ensure_ascii=False),flush=True)
     print("ACCEPTANCE_SUMMARY "+json.dumps({"sources":len(configured),"enabled_pairs":sum(totals.values()),
         "statuses":dict(totals),"device_playback_verified":0},ensure_ascii=False),flush=True)
 
@@ -120,6 +122,7 @@ def self_test():
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--platform",choices=PLATFORMS,action="append")
+    parser.add_argument("--source",action="append",default=[],help="Retest only named source prefixes")
     parser.add_argument("--wy")
     parser.add_argument("--tx")
     parser.add_argument("--kw")
@@ -129,4 +132,4 @@ if __name__=="__main__":
     if args.self_test:
         self_test()
     else:
-        run(tuple(dict.fromkeys(args.platform or PLATFORMS)),{p:getattr(args,p) for p in PLATFORMS})
+        run(tuple(dict.fromkeys(args.platform or PLATFORMS)),{p:getattr(args,p) for p in PLATFORMS},args.source)
