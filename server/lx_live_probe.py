@@ -37,8 +37,9 @@ class Broker(socketserver.ThreadingUnixStreamServer):
     daemon_threads=True
     block_on_close=False
 
-    def __init__(self,path, *, allow_http=False):
+    def __init__(self,path, *, allow_http=False, timeout_cap=5):
         self.allow_http=allow_http
+        self.timeout_cap=timeout_cap
         self.remaining=24
         self.lock=threading.Lock()
         self.statuses={}
@@ -53,7 +54,7 @@ class Broker(socketserver.ThreadingUnixStreamServer):
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
-        self.request.settimeout(6)
+        self.request.settimeout(self.server.timeout_cap+2)
         with self.server.lock:
             allowed=self.server.remaining>0
             if allowed:self.server.remaining-=1
@@ -75,10 +76,10 @@ class Handler(socketserver.StreamRequestHandler):
                 key=scheme+":"+method
                 parsed=urlsplit(str(opts.get("url","")))
                 host=parsed.hostname or ""
-                trace={"scheme":scheme,"method":method,"host":host if len(host)<=253 else "invalid"}
+                trace={"scheme":scheme,"method":method,"host":host if len(host)<=253 else "invalid","requested_timeout_ms":opts.get("timeout") if type(opts.get("timeout")) in (int,float) else None}
                 with self.server.lock:
                     self.server.request_shapes[key]=self.server.request_shapes.get(key,0)+1
-                value=request_lx(opts,allow_http=self.server.allow_http)
+                value=request_lx(opts,allow_http=self.server.allow_http,timeout_cap=self.server.timeout_cap)
                 self.server.count("http_"+str(value["statusCode"]))
                 body=value.get("body")
                 shape=type(body).__name__
@@ -167,15 +168,15 @@ def main():
                 p.chmod(0o600)
                 os.chown(p,user.pw_uid,user.pw_gid)
             sock=work/"broker.sock"
-            with Broker(sock,allow_http=os.environ.get('STUDIO_LX_PROBE_HTTP')=='1') as broker:
+            with Broker(sock,allow_http=os.environ.get('STUDIO_LX_PROBE_HTTP')=='1',timeout_cap=12) as broker:
                 sock.chmod(0o600)
                 os.chown(sock,user.pw_uid,user.pw_gid)
                 thread=threading.Thread(target=broker.serve_forever,daemon=True)
                 thread.start()
                 try:
                     proc=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(work/"source.js"),str(sock)],
-                        input=json.dumps({"name":name,"source":platform,"quality":"128k","musicInfo":info,"compatibilityProbe":True,"returnURL":True}),
-                        text=True,capture_output=True,timeout=26,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
+                        input=json.dumps({"name":name,"source":platform,"quality":"128k","musicInfo":info,"compatibilityProbe":True,"returnURL":True,"brokerTimeoutMs":14000}),
+                        text=True,capture_output=True,timeout=28,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                     result=json.loads(proc.stdout) if proc.returncode==0 else {"status":"worker_failed","exit":proc.returncode}
                 except subprocess.TimeoutExpired:
                     result={"status":"timeout"}
