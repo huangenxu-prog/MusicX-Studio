@@ -1,0 +1,37 @@
+name: Native LX extension build
+on:
+  push:
+    branches: [cleanup/lx-upstream-alignment, main]
+    paths:
+      - 'lx-engine/prepare_native_extension.py'
+      - 'lx-engine/build_native_extension.sh'
+      - 'server/probe_native_lx_fixture.mjs'
+      - '.github/workflows/native-lx.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build with disposable test signing identity
+        run: |
+          set -euo pipefail
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUNNER_TEMP/lx-test-key.pem" 2>/dev/null
+          openssl pkey -in "$RUNNER_TEMP/lx-test-key.pem" -pubout -out "$RUNNER_TEMP/lx-test-pub.pem"
+          export PRI_KEY="$(cat "$RUNNER_TEMP/lx-test-key.pem")"
+          export PUB_KEY="$(sed '/^-----/d' "$RUNNER_TEMP/lx-test-pub.pem" | tr -d '\n')"
+          bash lx-engine/build_native_extension.sh "$RUNNER_TEMP/native-lx"
+          node --check server/probe_native_lx_fixture.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-lx-test-only
+          path: ${{ runner.temp }}/native-lx/
