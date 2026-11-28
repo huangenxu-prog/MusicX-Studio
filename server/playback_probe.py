@@ -45,6 +45,19 @@ def resolve(song_id, request=native_request):
         raise ValueError("invalid song ID")
     return parse_response(request(song_id), song_id)
 
+def diagnose(song_id):
+    data = native_request(song_id)
+    row = next((r for r in data.get("data", []) if str(r.get("id")) == song_id), {})
+    url = row.get("url")
+    parts = urlsplit(url) if isinstance(url, str) else None
+    return {"api_code": data.get("code"), "track_code": row.get("code"),
+            "fee": row.get("fee"), "has_url": bool(url),
+            "scheme": parts.scheme if parts else None,
+            "host": parts.hostname if parts else None,
+            "trial": row.get("freeTrialInfo") is not None,
+            "bitrate": row.get("br"), "duration_ms": row.get("time"),
+            "size": row.get("size")}
+
 def probe(limit):
     db = catalog.connect()
     try:
@@ -56,15 +69,15 @@ def probe(limit):
         start = time.monotonic()
         status = "unavailable"
         try:
-            result = resolve(row[0])
-            if result:
+            result = diagnose(row[0])
+            if result["track_code"] == 200 and result["has_url"] and not result["trial"]:
                 good += 1
-                status = "url-returned:" + urlsplit(result["url"]).hostname
+            status = result
         except (OSError, ValueError, TypeError, AttributeError, URLError) as exc:
             status = type(exc).__name__
         print(json.dumps({"id": row[0], "title": json.loads(row[1]).get("title"),
             "status": status, "ms": round((time.monotonic()-start)*1000)}, ensure_ascii=False), flush=True)
-    print(json.dumps({"tested":len(rows),"urls_returned":good}), flush=True)
+    print(json.dumps({"tested":len(rows),"full_url_candidates":good}), flush=True)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
