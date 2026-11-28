@@ -2,7 +2,7 @@
 import hashlib
 import json
 import os
-import re
+import shutil
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -15,7 +15,7 @@ class ApprovedLXEngine:
         self.bundle=Path(bundle).resolve()
         self.script=Path(script).resolve()
         self.policy=Path(policy).resolve()
-        self.node=node
+        self.node=shutil.which(node) or node
         self.timeout=timeout
 
     def resolve(self, track):
