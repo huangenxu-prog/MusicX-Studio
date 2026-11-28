@@ -1,12 +1,14 @@
 import SwiftUI
 
 enum MusicDiscoveryRoute: Identifiable {
+    case studio(StudioItem, StudioServer)
     case daily, playlists, charts, newReleases
     case chart(String)
     case playlist(String)
     case album(title: String, artist: String)
     var id: String {
         switch self {
+        case .studio(let item, _): "studio-" + item.id
         case .daily: "daily"
         case .playlists: "playlists"
         case .charts: "charts"
@@ -49,6 +51,7 @@ struct MusicDiscoveryPage: View {
 
     private var title: String {
         switch route {
+        case .studio(let item, _): item.title
         case .daily: "每日推荐"
         case .playlists: "精选歌单"
         case .charts, .chart: "排行榜"
@@ -59,6 +62,7 @@ struct MusicDiscoveryPage: View {
     }
     private var query: String {
         switch route {
+        case .studio(let item, _): item.title
         case .daily: "陈奕迅"
         case .playlists: "周杰伦"
         case .charts: "陈奕迅"
@@ -88,6 +92,7 @@ struct MusicDiscoveryPage: View {
                 VStack(alignment: .leading, spacing: 24) {
                     topBar
                     switch route {
+                    case .studio(let item, _): detailBanner(item.title, subtitle: item.artist)
                     case .daily: dailyHeader
                     case .playlists: playlistIntro
                     case .charts, .chart: chartIntro
@@ -488,6 +493,8 @@ struct MusicDiscoveryPage: View {
         do {
             let result: [MusicSong]
             switch route {
+            case .studio(let item, let server):
+                result = try await server.songs(for: item)
             case .charts:
                 result = try await service.toplist("热歌榜", count: 50)
             case .chart(let name):

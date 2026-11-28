@@ -130,6 +130,9 @@ private struct MusicXPageBackground: View {
 }
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var studioPhase
+    @AppStorage("studioServer") private var studioAddress = ""
+    @State private var studioFeed: StudioFeed?
     @State private var selectedTab: MainTab = .home
     @Namespace private var tabSelectionNamespace
     @State private var searchText = ""
@@ -345,25 +348,114 @@ struct ContentView: View {
                 onOpenPlaylist: { discoveryRoute = .playlist($0) },
                 onSelectChart: { discoveryRoute = .chart($0) })
         }
-        .task { await loadHomeSongs() }
+        .task(id: studioAddress + (studioPhase == .active ? "#active" : "#inactive")) {
+            guard studioPhase == .active else { return }
+            guard let server = StudioServer(studioAddress) else {
+                studioFeed = nil
+                if songs.isEmpty { await loadHomeSongs() }
+                return
+            }
+            studioFeed = server.cached()
+            while !Task.isCancelled {
+                if let fresh = try? await server.refresh(previous: studioFeed), !Task.isCancelled {
+                    studioFeed = fresh
+                }
+                if Task.isCancelled { return }
+                if studioFeed == nil && songs.isEmpty { await loadHomeSongs() }
+                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+            }
+        }
     }
 
     private var homePage: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 15) {
                 HomeScrollBounceDisabler().frame(width: 0, height: 0)
-                heroAndRecommendation
-                chartSection
-                newMusicSection
-                albumSection
-                editorialPlaylistSection
-                forYouSection
+                if let feed = studioFeed, let server = StudioServer(studioAddress) {
+                    heroHeader
+                    ForEach(feed.sections.filter { !$0.items.isEmpty }) { section in
+                        studioSection(section, server: server)
+                    }
+                } else {
+                    heroAndRecommendation
+                    chartSection
+                    newMusicSection
+                    albumSection
+                    editorialPlaylistSection
+                    forYouSection
+                }
             }
             .padding(.top, 0)
             .padding(.bottom, 8)
         }
         .scrollBounceBehavior(.basedOnSize)
         .ignoresSafeArea(edges: .top)
+    }
+
+    private func studioSection(_ section: StudioSection, server: StudioServer) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if section.type == "radio" || section.type == "daily" {
+                Button {
+                    let queue = section.items.compactMap(\.song).map { appSong(from: $0) }
+                    playbackQueueSongs = section.type == "radio" ? queue.shuffled() : queue
+                    hasCustomPlaybackQueue = true
+                    if let first = playbackQueueSongs.first { select(first) }
+                } label: {
+                    HStack {
+                        Image(systemName: section.type == "radio" ? "shuffle" : "play.fill")
+                        Text(section.name).font(.headline)
+                        Spacer()
+                    }
+                    .padding().foregroundStyle(.white)
+                    .background(LinearGradient(colors: [MusicXTheme.blue,.purple], startPoint: .leading, endPoint: .trailing),
+                                in: RoundedRectangle(cornerRadius: 18))
+                }.buttonStyle(.plain).padding(.horizontal, 14)
+            } else {
+                homeSectionTitle(section.name, action: nil).padding(.horizontal, 14)
+                if section.type == "new" {
+                    VStack(spacing: 5) {
+                        ForEach(section.items) { item in
+                            if let song = item.song {
+                                homeSongRow(appSong(from: song), onSelect: {
+                                    studioPlay(song, section: section)
+                                })
+                            }
+                        }
+                    }.padding(.horizontal, 20)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(section.items) { item in
+                                Button {
+                                    if let song = item.song { studioPlay(song, section: section) }
+                                    else { discoveryRoute = .studio(item, server) }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        AsyncImage(url: item.artworkURL) { image in
+                                            image.resizable().scaledToFill()
+                                        } placeholder: {
+                                            artworkFallback(tint: MusicXTheme.blue)
+                                        }
+                                        .frame(width: 132, height: 118).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                                        Text(item.title).font(.system(size: 14, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+                                        if !item.artist.isEmpty {
+                                            Text(item.artist).font(.caption).foregroundStyle(MusicXTheme.muted).lineLimit(1)
+                                        }
+                                    }.frame(width: 132, alignment: .leading)
+                                }.buttonStyle(.plain)
+                            }
+                        }.padding(.horizontal, 14)
+                    }
+                }
+            }
+        }
+    }
+
+    private func studioPlay(_ song: MusicSong, section: StudioSection) {
+        playbackQueueSongs = section.items.compactMap(\.song).map { appSong(from: $0) }
+        hasCustomPlaybackQueue = true
+        select(appSong(from: song))
     }
 
     private var heroAndRecommendation: some View {
@@ -897,8 +989,8 @@ struct ContentView: View {
         }
     }
 
-    private func homeSongRow(_ song: AppSong, artworkName: String? = nil) -> some View {
-        Button { select(song) } label: {
+    private func homeSongRow(_ song: AppSong, artworkName: String? = nil, onSelect: (() -> Void)? = nil) -> some View {
+        Button { if let onSelect { onSelect() } else { select(song) } label: {
             HStack(spacing: 12) {
                 Group {
                     if let artworkName { HomeArtwork(name: artworkName) }
