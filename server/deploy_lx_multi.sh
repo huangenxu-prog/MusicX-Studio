@@ -25,18 +25,26 @@ if [ -e "$DROPIN" ]; then echo "Multi-source configuration already exists"; exit
 systemctl is-active --quiet musicxstudio-lx
 STAGE=musicxstudio-lx-stage
 changed=0
+API_CHANGED=0
+BACKUP=""
 cleanup() {
     rc=$?
-    journalctl -u "$STAGE" -n 35 --no-pager -o cat || true
+    journalctl -u "$STAGE" --since "$STAGE_START" -n 60 --no-pager -o cat || true
     systemctl stop "$STAGE" >/dev/null 2>&1 || true
     if [ "$rc" -ne 0 ] && [ "$changed" -eq 1 ]; then
         journalctl -u musicxstudio-lx -n 25 --no-pager -o cat || true
+        if [ "$API_CHANGED" -eq 1 ]; then
+            cp -a "$BACKUP/app.py" /opt/musicxstudio/server/app.py
+            if [ -f "$BACKUP/lx_ipc.py" ]; then cp -a "$BACKUP/lx_ipc.py" /opt/musicxstudio/server/lx_ipc.py; else rm -f /opt/musicxstudio/server/lx_ipc.py; fi
+            systemctl restart musicxstudio
+        fi
         rm -f "$DROPIN"
         systemctl daemon-reload
         systemctl restart musicxstudio-lx
         echo "Restored single-source configuration"
     fi
 }
+STAGE_START="$(date "+%Y-%m-%d %H:%M:%S")"
 trap cleanup EXIT
 systemd-run --quiet --unit="$STAGE" --property=WorkingDirectory=/opt/musicxstudio/lx/studio-repo \
     --property=RuntimeDirectory=musicxstudio-lx-stage --property=RuntimeDirectoryMode=0755 \
@@ -48,13 +56,18 @@ for i in $(seq 1 30); do
     sleep 0.2
 done
 runuser -u musicxstudio -- python3 - "$SONG" <<'PY'
-import json,socket,sys,time
+import json,socket,sys,time,sqlite3
+from server.lx_ipc import track_info
 from urllib.parse import urlsplit
 start=time.monotonic()
 with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
     s.settimeout(20)
     s.connect("/run/musicxstudio-lx-stage/resolve.sock")
-    s.sendall(json.dumps({"track_id":sys.argv[1]}).encode()+b"\n")
+    with sqlite3.connect("file:/var/lib/musicxstudio/studio.db?mode=ro",uri=True) as db:
+        row=db.execute("SELECT payload FROM variant WHERE platform='wy' AND kind='song' AND original=?",(sys.argv[1],)).fetchone()
+    if not row:raise SystemExit("Track missing from catalog")
+    info=track_info(sys.argv[1],json.loads(row[0]))
+    s.sendall(json.dumps({"track_id":sys.argv[1],"music_info":info},ensure_ascii=False).encode()+b"\n")
     r=json.loads(s.makefile("rb").readline(8193))
 if not r or r.get("provider")!="studio-lx" or not r.get("source_name"):
     raise SystemExit("Staged worker returned no verified source; see per-phase logs below")
@@ -82,17 +95,30 @@ for i in $(seq 1 30); do
 done
 # Verify the production socket separately before crossing the HTTP boundary.
 runuser -u musicxstudio -- python3 - "$SONG" <<'PY'
-import json,socket,sys,time
+import json,socket,sys,time,sqlite3
+from server.lx_ipc import track_info
 start=time.monotonic()
 with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
     s.settimeout(20)
     s.connect("/run/musicxstudio-lx/resolve.sock")
-    s.sendall(json.dumps({"track_id":sys.argv[1]}).encode()+b"\n")
+    with sqlite3.connect("file:/var/lib/musicxstudio/studio.db?mode=ro",uri=True) as db:
+        row=db.execute("SELECT payload FROM variant WHERE platform='wy' AND kind='song' AND original=?",(sys.argv[1],)).fetchone()
+    if not row:raise SystemExit("Track missing from catalog")
+    info=track_info(sys.argv[1],json.loads(row[0]))
+    s.sendall(json.dumps({"track_id":sys.argv[1],"music_info":info},ensure_ascii=False).encode()+b"\n")
     r=json.loads(s.makefile("rb").readline(8193))
 print("Production socket:", {k:r.get(k) for k in ("provider","source_name","track_id")} if isinstance(r,dict) else "no result", "ms:",round((time.monotonic()-start)*1000))
 if not r or r.get("provider")!="studio-lx" or not r.get("source_name"):
     raise SystemExit("Production socket validation failed")
 PY
+BACKUP="/opt/musicxstudio/server-before-multi-ipc-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BACKUP"
+cp -a /opt/musicxstudio/server/app.py "$BACKUP/"
+if [ -f /opt/musicxstudio/server/lx_ipc.py ]; then cp -a /opt/musicxstudio/server/lx_ipc.py "$BACKUP/"; fi
+API_CHANGED=1
+cp server/app.py server/lx_ipc.py /opt/musicxstudio/server/
+systemctl restart musicxstudio
+sleep 2
 python3 - "$SONG" <<'PY'
 import json,sys,time,urllib.request
 song=sys.argv[1]
