@@ -1,6 +1,6 @@
 # MusicX Studio 在阿里云部署
 
-脚本面向使用 apt、systemd 的 Ubuntu 22.04/24.04 或 Debian 12。其他阿里云 Linux 镜像需要使用对应发行版的软件包管理器。准备一个已解析到本机的域名，安全组允许 80、443，保留自己的 SSH 访问方式。API 只监听回环地址 8734。请先确认现有 Nginx 中没有相同域名或端口冲突。
+脚本使用 systemd，可识别 Ubuntu/Debian 的 apt 和 Alibaba Cloud Linux 等 RPM 镜像的 dnf/yum。RPM 分支会选择 Python 3.9 以上版本并单独安装 Certbot。实际云镜像的软件源、域名签发和 SELinux 策略需在部署时验证。准备一个已解析到本机的域名，安全组允许 80、443，保留自己的 SSH 访问方式。API 只监听回环地址 8734。请先确认现有 Nginx 中没有相同域名或端口冲突。
 
 手机 SSH 客户端每次仅执行一行。进入服务器后执行：
 
@@ -22,6 +22,8 @@ systemctl list-timers musicxstudio-update.timer
 ```sh
 curl -fsS http://127.0.0.1:8734/api/v1/home | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["revision"],[(s["name"],len(s["items"])) for s in d["sections"]])'
 ```
+
+RPM 镜像若启用 SELinux 且反代返回 502，请查看审计日志并按主机策略允许 Nginx 连接本机服务。
 
 API 和采集任务写 systemd journal，由系统 journal 轮转。Nginx 使用发行版自带 logrotate；检查证书续期定时器。内容数据库位于 /var/lib/musicxstudio/studio.db，每日在线备份到同目录 backups，保留 14 份。另行将备份复制到云盘快照或其他主机可应对整机丢失。生产密码散列保存在 root 可读的 /etc/musicxstudio.env。
 

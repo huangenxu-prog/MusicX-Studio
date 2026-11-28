@@ -44,6 +44,9 @@ function render(){
   const rows=document.createDocumentFragment();
   for(const x of result){
     const row=document.createElement('div'),label=document.createElement('span'),sel=document.createElement('select');
+    const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','选用 '+x.title);
+    const selected=choices.find(c=>c.id===x.id);check.checked=!!selected&&selected.state!=='exclude';
+    check.onchange=()=>{setChoice(x.id,check.checked?'select':'');render();};row.append(check);
     label.className='label';label.textContent=x.title+' '+(x.artist||'')+' · '+x.platforms.map(p=>platforms[p]).join(' / ');row.append(label,sel);
     option(sel,'','未选');for(const [k,v] of Object.entries(labels))option(sel,k,v);
     sel.value=choices.find(c=>c.id===x.id)?.state||'';
