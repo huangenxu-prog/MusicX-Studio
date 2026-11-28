@@ -10,8 +10,8 @@ function node(tag,text,cls){const e=document.createElement(tag);if(text!==undefi
 async function api(path,data){const r=await fetch('/admin/'+path,data===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Studio-Request':'1'},body:JSON.stringify(data)});if(!r.ok)throw Error((await r.text()).slice(0,250));return r.json();}
 function action(id,fn){$(id).onclick=async()=>{if(busy)return;busy=true;$(id).disabled=true;try{await fn();}catch(e){message(e.message);window.scrollTo(0,0);}finally{busy=false;$(id).disabled=false;}};}
 function leave(){return !dirty||confirm('当前栏目有未保存修改，放弃修改？');}
-function show(p){page=p;for(const k of ['overview','sections','editor','library','settings'])$('page-'+k).hidden=k!==p;for(const b of document.querySelectorAll('[data-page]')){if(b.dataset.page===(p==='editor'?'sections':p))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}window.scrollTo(0,0);}
-function navigate(p){if(busy||p===page||!leave())return;dirty=false;current=null;message('');show(p);if(p==='library')loadLibrary().catch(e=>message(e.message));}
+function show(p){page=p;for(const k of ['overview','sections','editor','library','sources','settings'])$('page-'+k).hidden=k!==p;for(const b of document.querySelectorAll('[data-page]')){if(b.dataset.page===(p==='editor'?'sections':p))b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');}window.scrollTo(0,0);}
+function navigate(p){if(busy||p===page||!leave())return;dirty=false;current=null;message('');show(p);if(p==='library')loadLibrary().catch(e=>message(e.message));if(p==='sources')loadSources().catch(e=>message(e.message));}
 function sortedSections(){return [...state.sections].sort((a,b)=>a.position-b.position);}
 function drawState(){
  const libraryKey=$('librarySection').value;
@@ -77,3 +77,21 @@ action('publish',async()=>{if(confirm('发布全部已保存草稿？')){await a
 action('refresh',async()=>{await load();message('状态已刷新');});
 action('rollback',async()=>{if($('versions').value&&confirm('恢复所选版本的内容和栏目设置？')){await api('rollback/'+$('versions').value,{});await load();message('已回滚');}});
 load().catch(e=>message(e.message));
+
+async function loadSources(){
+ const data=await api('sources');
+ const rows=$('sourceRows'),builtins=$('builtinRows');rows.replaceChildren();builtins.replaceChildren();
+ for(const x of data.imported){const row=node('div',undefined,'line'),body=node('div');body.append(node('strong',x.name),node('small',' · '+(x.requested_platforms.map(p=>platforms[p]||p).join(' / ')||'待识别')));row.append(body,node('small','待接入'));rows.append(row);}
+ for(const x of data.builtin_preferences){const row=node('div',undefined,'line');row.append(node('span',x.id),node('small','缺少脚本'));builtins.append(row);}
+ if(!data.imported.length)rows.append(node('p','尚无导入音源','muted'));
+ if(!data.builtin_preferences.length)builtins.append(node('p','尚无内置配置','muted'));
+}
+action('sourceRefresh',loadSources);
+action('sourceImport',async()=>{
+ const file=$('sourceFile').files[0];if(!file)throw Error('请选择 JS 或 JSON 文件');
+ const js=file.name.toLowerCase().endsWith('.js');if(!js&&!file.name.toLowerCase().endsWith('.json'))throw Error('文件格式不支持');
+ if(file.size>(js?1048576:8388608))throw Error('文件过大');
+ const r=await fetch('/admin/sources/'+(js?'import-js':'import'),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Studio-Request':'1'},body:file});
+ if(!r.ok)throw Error('导入失败 HTTP '+r.status);
+ $('sourceFile').value='';await loadSources();message('音源已保存，等待引擎接入');
+});
