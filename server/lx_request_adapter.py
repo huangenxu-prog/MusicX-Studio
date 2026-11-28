@@ -56,6 +56,8 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
         headers.setdefault("content-type","application/x-www-form-urlencoded")
     elif opts.get("text") is not None:
         body=str(opts["text"]).encode()
+    elif isinstance(opts.get("body"),str):
+        body=opts["body"].encode("utf-8")
     elif opts.get("body") is not None:
         body=json.dumps(opts["body"],ensure_ascii=False).encode()
         headers.setdefault("content-type","application/json")
@@ -67,7 +69,7 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
         conn.request(method,(u.path or "/")+("?" + u.query if u.query else ""),body=body,headers=headers)
         response=conn.getresponse()
         try:
-            result={"statusCode":response.status,"headers":{k.lower():v for k,v in response.headers.items()},"body":None}
+            result={"statusCode":response.status,"statusMessage":http.client.responses.get(response.status,""),"headers":{k.lower():v for k,v in response.headers.items()},"body":None}
             if method=="HEAD" or response.status in (204,304) or 300<=response.status<400:
                 return result
             mime=response.headers.get("Content-Type","").split(";",1)[0].strip().lower()
@@ -87,8 +89,6 @@ def request_lx(opts, *, endpoints=None, resolve=socket.getaddrinfo, connection=P
             try:
                 result["body"]=json.loads(value)
             except ValueError:
-                if mime=="application/json" or mime.endswith("+json"):
-                    raise RejectedResponse("invalid JSON") from None
                 result["body"]=value
             return result
         finally:
