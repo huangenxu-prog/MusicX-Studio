@@ -6,7 +6,7 @@ const [bundlePath,scriptPath,socketPath]=process.argv.slice(2);
 const start=Date.now(), timers=new Map();
 let seq=0,requests=0,phase='registration',status='error',platforms={},host=null,deadline,candidate=null,returnURL=false;
 const errors={};
-let failure=null;
+let failure=null,scheme=null;
 function metadataRequest(opts) {
   requests++;
   return new Promise((resolve,reject)=>{
@@ -55,8 +55,11 @@ try {
   else {
     const url=await Promise.race([api.exposeObject.getMusicUrl({...input.musicInfo,source:input.source},input.quality),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('deadline')),input.compatibilityProbe===true?15000:12000);})]);
     const u=new URL(url);
-    if(u.protocol!=='https:'||u.username||u.password)throw Error('invalid URL');
-    host=u.hostname;candidate=u.href;status='candidate';
+    scheme=u.protocol.slice(0,-1);
+    if(!['http:','https:'].includes(u.protocol)||!u.hostname||u.username||u.password)throw Error('invalid URL');
+    host=u.hostname;
+    if(u.protocol==='http:'&&input.compatibilityProbe!==true)throw Error('invalid URL');
+    candidate=u.href;status='candidate';
   }
 }catch(e){
   status=phase==='registration'?'registration_failed':'resolution_failed';
@@ -64,4 +67,4 @@ try {
   failure=message==='deadline'?'deadline':message==='not_ready'?'not_ready':message==='invalid URL'?'invalid_url':message==='Invalid response'?'invalid_response':e?.name==='TypeError'?'type_error':e?.name==='ReferenceError'?'reference_error':'script_rejected';
 }
 finally{clearTimeout(deadline);for(const t of timers.values())clearTimeout(t);}
-process.stdout.write(JSON.stringify({status,phase,requests,platforms,host,errors,failure,ms:Date.now()-start,...(returnURL&&candidate?{url:candidate}:{})})+'\n',()=>process.exit(0));
+process.stdout.write(JSON.stringify({status,phase,requests,platforms,host,scheme,errors,failure,ms:Date.now()-start,...(returnURL&&candidate?{url:candidate}:{})})+'\n',()=>process.exit(0));
