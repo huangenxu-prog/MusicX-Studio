@@ -21,6 +21,8 @@ def main():
         raise SystemExit("Expected a NetEase catalog ID")
     user=pwd.getpwnam("nobody")
     node=shutil.which("node")
+    runuser=shutil.which("runuser") or "/usr/sbin/runuser"
+    unshare=shutil.which("unshare") or "/usr/bin/unshare"
     if not node:
         raise SystemExit("Node executable not found")
     with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True) as conn:
@@ -44,7 +46,7 @@ def main():
             script.chmod(0o600)
             os.chown(script,user.pw_uid,user.pw_gid)
             try:
-                r=subprocess.run(["unshare","--net","--","runuser","-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(script)],
+                r=subprocess.run([unshare,"--net","--",runuser,"-u","nobody","--",node,str(work/"probe.mjs"),str(work/"bundle.js"),str(script)],
                     input=json.dumps({"source":"wy","quality":"128k","musicInfo":{"songmid":track_id,"id":track_id,"musicId":track_id}}),
                     text=True,capture_output=True,timeout=7,cwd=work,env={"PATH":os.defpath,"LANG":"C.UTF-8"})
                 result=json.loads(r.stdout) if r.returncode==0 else {"status":"isolated_process_failed","exit":r.returncode,"stderr_category":("module_not_found" if "MODULE_NOT_FOUND" in r.stderr else "permission" if "Permission denied" in r.stderr else "syntax" if "SyntaxError" in r.stderr else "other")}
