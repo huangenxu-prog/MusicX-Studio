@@ -8,10 +8,13 @@ systemctl is-active --quiet nginx
 python3 -m venv --help >/dev/null
 id musicxstudio >/dev/null 2>&1 || useradd --system --home-dir /var/lib/musicxstudio --shell /usr/sbin/nologin musicxstudio
 install -d -m 0750 -o musicxstudio -g musicxstudio /var/lib/musicxstudio
-install -d -m 0755 /opt/musicxstudio/server
+install -d -m 0755 /opt/musicxstudio /opt/musicxstudio/server
 install -m 0644 server/*.py server/admin.* /opt/musicxstudio/server/
-python3 -m venv /opt/musicxstudio/venv
-/opt/musicxstudio/venv/bin/pip install -r server/requirements.txt
+(umask 022; python3 -m venv /opt/musicxstudio/venv; /opt/musicxstudio/venv/bin/pip install -r server/requirements.txt)
+# Repair permissions from earlier installs; code stays root-owned and non-writable by the service.
+chmod 0755 /opt/musicxstudio /opt/musicxstudio/server
+chmod -R a+rX /opt/musicxstudio/venv
+runuser -u musicxstudio -- /opt/musicxstudio/venv/bin/python -c 'import fastapi, uvicorn, pydantic'
 if [[ ! -s /etc/musicxstudio.env ]]; then
   /opt/musicxstudio/venv/bin/python -c 'import secrets,hashlib; from pathlib import Path; p=secrets.token_urlsafe(24); s=secrets.token_bytes(16); Path("/etc/musicxstudio.env").write_text("STUDIO_AUTH="+s.hex()+"."+hashlib.scrypt(p.encode(),salt=s,n=16384,r=8,p=1).hex()+"\n"); Path("/root/musicxstudio-initial-password").write_text(p+"\n")'
 fi
