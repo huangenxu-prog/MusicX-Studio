@@ -36,8 +36,6 @@ def tick(db):
         row=db.execute("SELECT attempt,error FROM health WHERE platform=? AND feed=?",pair).fetchone()
         if not row or now-row[0]>=(min(hours*3600,1800) if row[1] else hours*3600):
             due.append(pair)
-    if not due:
-        return
     with ThreadPoolExecutor(max_workers=2) as workers:
         jobs=[workers.submit(list,update_platform(p)) for p in sorted({p for p,_ in due})]
         for job in as_completed(jobs):

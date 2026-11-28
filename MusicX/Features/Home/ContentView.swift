@@ -990,7 +990,9 @@ struct ContentView: View {
     }
 
     private func homeSongRow(_ song: AppSong, artworkName: String? = nil, onSelect: (() -> Void)? = nil) -> some View {
-        Button { if let onSelect { onSelect() } else { select(song) } label: {
+        Button {
+            if let onSelect { onSelect() } else { select(song) }
+        } label: {
             HStack(spacing: 12) {
                 Group {
                     if let artworkName { HomeArtwork(name: artworkName) }

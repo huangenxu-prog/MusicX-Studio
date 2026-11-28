@@ -4,7 +4,6 @@ import os
 import sqlite3
 import time
 import unicodedata
-import uuid
 from pathlib import Path
 
 from .providers import FEEDS
@@ -50,6 +49,7 @@ def init(db):
       PRIMARY KEY(platform,feed,kind,rid));
     CREATE TABLE IF NOT EXISTS health(platform TEXT,feed TEXT,attempt INTEGER,success INTEGER,error TEXT,
       PRIMARY KEY(platform,feed));
+    CREATE TABLE IF NOT EXISTS refreshed(id TEXT PRIMARY KEY,updated INTEGER);
     CREATE TABLE IF NOT EXISTS detail(id TEXT PRIMARY KEY,checked INTEGER,body TEXT);
     CREATE TABLE IF NOT EXISTS release(id INTEGER PRIMARY KEY AUTOINCREMENT,created INTEGER,body TEXT,config TEXT);
     """)
@@ -161,12 +161,17 @@ def release(db,manual=False):
     previous=db.execute("SELECT body,config FROM release ORDER BY id DESC LIMIT 1").fetchone()
     old={s["id"]:s for s in json.loads(previous[0])} if previous else {}
     body=[]
+    now=int(time.time())
     for c in config:
         if c["enabled"]:
-            if not manual and c["mode"]=="manual" and c["id"] in old:
+            stamp=db.execute("SELECT updated FROM refreshed WHERE id=?",(c["id"],)).fetchone()
+            waiting=stamp and now-stamp[0]<3600*c["hours"]
+            previous_items=old.get(c["id"],{}).get("items")
+            if not manual and c["id"] in old and (c["mode"]=="manual" or (previous_items and waiting)):
                 body.append(old[c["id"]])
             else:
                 body.append(compose(db,c))
+                db.execute("INSERT OR REPLACE INTO refreshed VALUES(?,?)",(c["id"],now))
     if manual:
         db.execute("UPDATE section SET active=draft")
     raw=dump(body)
@@ -182,7 +187,11 @@ def rollback(db,rid):
     row=db.execute("SELECT body,config FROM release WHERE id=?", (rid,)).fetchone()
     if not row:
         raise ValueError("版本不存在")
+    db.execute("DELETE FROM refreshed")
     db.execute("DELETE FROM section")
     for c in json.loads(row[1]):
         db.execute("INSERT INTO section VALUES(?,?,?)",(c["id"],dump(c),dump(c)))
+        db.execute("INSERT INTO refreshed VALUES(?,?)",(c["id"],int(time.time())))
     db.execute("INSERT INTO release(created,body,config) VALUES(?,?,?)",(int(time.time()),*row))
+
+    db.execute("DELETE FROM release WHERE id NOT IN (SELECT id FROM release ORDER BY id DESC LIMIT 32)")

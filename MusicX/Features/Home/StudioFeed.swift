@@ -39,11 +39,14 @@ struct StudioFeed: Decodable {
 
 struct StudioServer {
     let base: URL
-    init?(_ raw: String) {
+    let session: URLSession
+
+    init?(_ raw: String, session: URLSession = .shared) {
         guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               url.scheme?.lowercased() == "https", url.host != nil,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
         else { return nil }
+        self.session = session
         base = url
     }
 
@@ -56,7 +59,7 @@ struct StudioServer {
 
     private func decode(_ data: Data) throws -> StudioFeed {
         let value = try JSONDecoder().decode(StudioFeed.self, from: data)
-        guard value.schema == 1, value.sections.contains(where: { !$0.items.isEmpty }),
+        guard value.schema == 1, value.sections.count <= 32,
               Set(value.sections.map(\.id)).count == value.sections.count,
               value.sections.allSatisfy({ Set($0.items.map(\.id)).count == $0.items.count })
         else { throw URLError(.cannotParseResponse) }
@@ -71,7 +74,7 @@ struct StudioServer {
         var request = URLRequest(url: base.appendingPathComponent("api/v1/home"))
         request.timeoutInterval = 12
         if let previous { request.setValue("\"studio-\(previous.revision)\"", forHTTPHeaderField: "If-None-Match") }
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         if (response as? HTTPURLResponse)?.statusCode == 304, let previous { return previous }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         let value = try decode(data)
@@ -87,7 +90,7 @@ struct StudioServer {
         do {
             var request = URLRequest(url: base.appendingPathComponent("api/v1/items").appendingPathComponent(item.id))
             request.timeoutInterval = 10
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.resourceUnavailable) }
             let tracks = try JSONDecoder().decode([MusicSong].self, from: data)
             guard !tracks.isEmpty else { throw URLError(.zeroByteResource) }

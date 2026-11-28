@@ -25,6 +25,11 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app
 
+      - name: Test Studio cache and source identity
+        run: |
+          swiftc -parse-as-library MusicX/MusicSources/MusicSourceModels.swift MusicX/Features/Home/StudioFeed.swift scripts/studio-tests/StudioRegression.swift -o "$RUNNER_TEMP/studio-tests"
+          "$RUNNER_TEMP/studio-tests"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -58,6 +63,7 @@ jobs:
 
       - name: Verify archived background audio configuration
         run: |
+          test -s build/MusicX.xcarchive/Products/Applications/MusicX.app/Settings.bundle/Root.plist
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes:0' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist | grep -qx audio
 

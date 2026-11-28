@@ -61,11 +61,35 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
+webroot=/var/www/musicxstudio-acme
+install -d -m 0755 "$webroot"
+if [[ ! -f /etc/letsencrypt/live/$domain/fullchain.pem ]]; then
+  cat >/etc/nginx/conf.d/musicxstudio.conf <<NGINX
+server {
+ listen 80;
+ server_name $domain;
+ location ^~ /.well-known/acme-challenge/ { root $webroot; }
+ location / { return 404; }
+}
+NGINX
+  nginx -t
+  systemctl reload nginx
+  certbot certonly --webroot -w "$webroot" --cert-name "$domain" -d "$domain"
+fi
 cat >/etc/nginx/conf.d/musicxstudio.conf <<NGINX
 limit_req_zone \$binary_remote_addr zone=musicxadmin:1m rate=5r/s;
 server {
  listen 80;
  server_name $domain;
+ location ^~ /.well-known/acme-challenge/ { root $webroot; }
+ location / { return 301 https://$domain\$request_uri; }
+}
+server {
+ listen 443 ssl;
+ server_name $domain;
+ ssl_certificate /etc/letsencrypt/live/$domain/fullchain.pem;
+ ssl_certificate_key /etc/letsencrypt/live/$domain/privkey.pem;
+ ssl_protocols TLSv1.2 TLSv1.3;
  client_max_body_size 256k;
  gzip on;
  gzip_min_length 512;
@@ -75,10 +99,11 @@ server {
  location / { return 404; }
 }
 NGINX
-# Start the application only after the HTTPS redirect is installed.
 nginx -t
 systemctl reload nginx
-certbot --nginx --redirect -d "$domain"
+install -d /etc/letsencrypt/renewal-hooks/deploy
+printf '%s\n' '#!/bin/sh' 'systemctl reload nginx' >/etc/letsencrypt/renewal-hooks/deploy/musicxstudio-reload
+chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/musicxstudio-reload
 systemctl daemon-reload
 systemctl enable --now musicxstudio.service musicxstudio-update.timer
 systemctl restart musicxstudio.service
