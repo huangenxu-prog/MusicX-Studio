@@ -223,3 +223,43 @@ def playback(song_id: str):
     if not result:
         raise HTTPException(404,"当前没有授权播放地址")
     return Response(cat.dump(result),media_type="application/json",headers={"Cache-Control":"no-store"})
+
+
+# Inert source management, independent of the playback API.
+from .lx_store import PrivateSourceStore
+from .lx_inventory import MAX_BACKUP
+
+def source_store():
+    return PrivateSourceStore(Path(os.environ.get("STUDIO_LX_DIR",str(Path(os.environ.get("STUDIO_DB","/var/lib/musicxstudio/studio.db")).parent/"lx-private"))))
+
+@app.get("/admin/sources",dependencies=[Depends(admin)])
+def source_inventory():
+    return source_store().list_inventory()
+
+@app.post("/admin/sources/import",dependencies=[Depends(admin)])
+async def source_import(req:Request):
+    raw=bytearray()
+    async for chunk in req.stream():
+        raw.extend(chunk)
+        if len(raw)>MAX_BACKUP:
+            raise HTTPException(413,"备份文件过大")
+    try:
+        return source_store().import_inventory(bytes(raw),retain_scripts=True)
+    except (ValueError,TypeError,UnicodeError):
+        raise HTTPException(422,"音源备份格式无效") from None
+
+@app.post("/admin/sources/import-js",dependencies=[Depends(admin)])
+async def source_import_js(req:Request):
+    raw=bytearray()
+    async for chunk in req.stream():
+        raw.extend(chunk)
+        if len(raw)>1024*1024:
+            raise HTTPException(413,"脚本文件过大")
+    try:
+        text=raw.decode("utf-8-sig")
+        match=re.search(r"^\s*\*\s*@name\s+([^\r\n]+)",text,re.M)
+        name=match.group(1).strip()[:256] if match else "未命名音源"
+        backup=json.dumps({"imported":[{"name":name,"script":text,"platforms":[]}]}).encode()
+        return source_store().import_inventory(backup,retain_scripts=True)
+    except (ValueError,TypeError,UnicodeError):
+        raise HTTPException(422,"脚本格式无效") from None
