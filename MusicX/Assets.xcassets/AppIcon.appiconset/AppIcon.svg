@@ -1,29 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#25BDF5"/>
-      <stop offset="0.42" stop-color="#1264F5"/>
-      <stop offset="0.76" stop-color="#4526E8"/>
-      <stop offset="1" stop-color="#9A2CF2"/>
-    </linearGradient>
-    <linearGradient id="lowerWave" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#4CD8FF" stop-opacity="0.04"/>
-      <stop offset="0.55" stop-color="#A6A1FF" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#FF8AF0" stop-opacity="0.48"/>
-    </linearGradient>
-    <linearGradient id="note" x1="0" y1="0" x2="0.85" y2="1">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="0.72" stop-color="#F4F4FF"/>
-      <stop offset="1" stop-color="#DED9FF"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.18" cy="0.08" r="0.95">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#102E38"/><stop offset="1" stop-color="#10211F"/></linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#A7F6E0"/><stop offset="1" stop-color="#39BBA1"/></linearGradient>
   </defs>
-  <rect width="1024" height="1024" fill="url(#background)"/>
-  <rect width="1024" height="1024" fill="url(#glow)"/>
-  <path d="M0 690 C210 625 350 760 540 745 C730 730 850 620 1024 585 L1024 1024 L0 1024Z" fill="url(#lowerWave)"/>
-  <path d="M0 760 C245 835 460 830 660 760 C810 708 930 640 1024 620" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="9"/>
-  <path d="M438 258 Q438 235 462 229 L704 172 Q732 165 732 194 L732 638 Q732 660 712 670 L674 690 L674 348 L486 393 L486 662 Q486 727 423 755 Q356 785 294 748 Q239 715 250 657 Q262 599 330 581 Q389 565 438 602Z" fill="url(#note)"/>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <circle cx="512" cy="512" r="325" fill="none" stroke="#BCD9D2" stroke-opacity=".16" stroke-width="3"/>
+  <circle cx="512" cy="512" r="279" fill="#FFFFFF" fill-opacity=".035" stroke="#BCD9D2" stroke-opacity=".10" stroke-width="3"/>
+  <circle cx="512" cy="512" r="231" fill="none" stroke="#BCD9D2" stroke-opacity=".08" stroke-width="3"/>
+  <path d="M270 512 H333 L385 402 L451 635 L520 340 L588 615 L650 446 L694 512 H754" fill="none" stroke="url(#accent)" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="512" cy="512" r="325" fill="none" stroke="#7BE2CB" stroke-opacity=".65" stroke-width="9" stroke-dasharray="230 1812" transform="rotate(-90 512 512)"/>
 </svg>

@@ -117,7 +117,7 @@ final class PlayerStore: ObservableObject {
                             self.didRecordPlaybackStart = true
                             MusicSourceDiagnostics.shared.record(
                                 event: "playback-started", source: self.activePlaybackDiagnosticSource,
-                                provider: "avplayer", duration: Date().timeIntervalSince(requestedAt),
+                                provider: "studio-server", duration: Date().timeIntervalSince(requestedAt),
                                 result: "playing",
                                 detail: "playback_id=\(diagnosticID); marker=timeControlStatus.playing"
                             )

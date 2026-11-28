@@ -281,7 +281,7 @@ private struct BundledLXScript: Decodable {
 /// Optional Studio server resolver. Existing native NetEase contract remains
 /// standard quality; other platforms require a server-authorized exact quality.
 private struct StudioNativeAudioProvider: MusicResourceProvider {
-    let identifier = "studio-netease-native"
+    let identifier = "studio-server"
     let displayName = "Studio 服务端解析"
     let session: URLSession
 
@@ -296,11 +296,10 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
 
     func resolve(song: MusicSong, quality: MusicQuality) async throws -> ResolvedMusicResource? {
         let supported: [MusicSource] = [.netease, .qq, .kuwo, .kugou]
-        guard supported.contains(song.source),
-              (song.source != .netease || quality == .standard),
-              UserDefaults.standard.bool(forKey: "studioPlaybackEnabled"),
-              let raw = UserDefaults.standard.string(forKey: "studioServer"),
-              let server = StudioServer(raw, session: session),
+        let raw = UserDefaults.standard.string(forKey: "studioServer") ?? StudioServer.defaultAddress
+        let configuredAddress = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? StudioServer.defaultAddress : raw
+        guard supported.contains(song.source), quality == .standard,
+              let server = StudioServer(configuredAddress, session: session),
               song.sourceID.range(of: song.source == .netease ? "^[1-9][0-9]{0,18}$" : "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil
         else { return nil }
 
@@ -308,11 +307,14 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
         guard var target = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
         if song.source != .netease { target.queryItems = [URLQueryItem(name: "quality", value: quality.rawValue)] }
         guard let url = target.url else { return nil }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: song.source == .netease ? 1.5 : 4)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 22)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
         try Task.checkCancellation()
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else {
+            throw MusicSourceError.invalidResponse("Studio 服务端 HTTP \(http.statusCode)")
+        }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         guard reply.track_id == song.sourceID, reply.resolved_source == song.source.rawValue,
               reply.expires_in > 0, reply.expires_in <= 300,
@@ -345,35 +347,10 @@ struct MusicResourceEngine {
         self.session = session
     }
 
-    /// Resolve imported LX scripts for a matched track on its OWN platform.
-    /// Used by cross-platform fallback; never re-enters the resource scheduler.
-    func resolveImportedLX(song: MusicSong, quality: MusicQuality, excludedURLIDs: Set<String> = []) async throws -> URL? {
-        try await ImportedLXSourceProvider(excludedScriptIDs: [], excludedURLIDs: excludedURLIDs)
-            .resolve(song: song, quality: quality)?.url
-    }
+    /// Local playback helpers disabled in the Studio app.
+    func resolveImportedLX(song: MusicSong, quality: MusicQuality, excludedURLIDs: Set<String> = []) async throws -> URL? { nil }
 
-    /// Native NetEase and pyncmd are independent cross-platform candidates.
-    /// Never call the full scheduler here: it would recurse into fallback.
-    func resolveMatchedNetEase(song: MusicSong, quality: MusicQuality, excludedURLIDs: Set<String> = []) async -> URL? {
-        guard song.source == .netease else { return nil }
-        return await withTaskGroup(of: URL?.self, returning: URL?.self) { group in
-            group.addTask {
-                try? await NetEaseNativeAudioProvider(session: session)
-                    .resolve(song: song, quality: quality)?.url
-            }
-            group.addTask {
-                try? await KumonePyncmdAudioSourceProvider()
-                    .resolve(song: song, quality: quality)?.url
-            }
-            while let url = await group.next() {
-                if let url, !excludedURLIDs.contains(LXMusicURLResolver.fallbackURLID(url)) {
-                    group.cancelAll()
-                    return url
-                }
-            }
-            return nil
-        }
-    }
+    func resolveMatchedNetEase(song: MusicSong, quality: MusicQuality, excludedURLIDs: Set<String> = []) async -> URL? { nil }
 
     func resolve(song: MusicSong, quality: MusicQuality) async throws -> URL {
         let resource = try await resolveResource(song: song, quality: quality)
@@ -387,117 +364,29 @@ struct MusicResourceEngine {
         quality: MusicQuality,
         excludingProviderIDs: Set<String> = []
     ) async throws -> ResolvedMusicResource {
-        // First try the source's existing direct URL. If it is unavailable,
-        // race the dynamic imported-LX and matched-catalog fallback paths.
-        // Never wait for all fallback suppliers once a candidate is available.
-        let directProviders: [any MusicResourceProvider]
-        switch song.source {
-        case .netease:
-            directProviders = [StudioNativeAudioProvider(session: session), NetEaseNativeAudioProvider(session: session)]
-        case .qq:
-            // These are existing direct-URL adapters, not official QQ APIs.
-            directProviders = [QQChkszAudioProvider(session: session)]
-        default:
-            directProviders = []
-        }
-        for provider in directProviders where !excludingProviderIDs.contains(provider.identifier) {
-            if let resource = try? await provider.resolve(song: song, quality: quality),
-               Self.isValidStreamURL(resource.url) {
-                return resource
+        // No local playback fallback. Retry uses the same Studio server.
+        let provider = StudioNativeAudioProvider(session: session)
+        let started = Date()
+        do {
+            guard let resource = try await provider.resolve(song: song, quality: .standard),
+                  Self.isValidStreamURL(resource.url) else {
+                throw MusicSourceError.noPlayableURL(source: song.source, details: "Studio 服务端未返回可用地址")
             }
-        }
-
-        let providers: [any MusicResourceProvider]
-        switch song.source {
-        case .netease:
-            providers = [
-                KumonePyncmdAudioSourceProvider(),
-                ImportedLXSourceProvider(excludedScriptIDs: excludingProviderIDs, excludedURLIDs: excludingProviderIDs),
-                CrossPlatformFallbackProvider(session: session, excludedURLIDs: excludingProviderIDs)
-            ]
-        default:
-            providers = [
-                StudioNativeAudioProvider(session: session),
-                ImportedLXSourceProvider(excludedScriptIDs: excludingProviderIDs, excludedURLIDs: excludingProviderIDs),
-                CrossPlatformFallbackProvider(session: session, excludedURLIDs: excludingProviderIDs)
-            ]
-        }
-
-        return try await withThrowingTaskGroup(
-            of: (ResolvedMusicResource?, String?).self,
-            returning: ResolvedMusicResource.self
-        ) { group in
-            for provider in providers {
-                group.addTask {
-                    try Task.checkCancellation()
-                    if excludingProviderIDs.contains(provider.identifier) {
-                        return (nil, "\(provider.displayName)：上一次播放失败，已跳过")
-                    }
-                    guard ResourceProviderCircuitBreaker.shared.shouldAttempt(provider.identifier) else {
-                        return (nil, "\(provider.displayName)：暂时冷却")
-                    }
-                    let startedAt = Date()
-                    do {
-                        guard let resource = try await provider.resolve(song: song, quality: quality) else {
-                            ResourceProviderCircuitBreaker.shared.recordHealthy(provider.identifier)
-                            MusicSourceDiagnostics.shared.record(
-                                event: "resource-provider", source: song.source.rawValue,
-                                provider: provider.identifier,
-                                duration: Date().timeIntervalSince(startedAt), result: "no_match"
-                            )
-                            return (nil, "\(provider.displayName)：没有可用资源")
-                        }
-                        try Task.checkCancellation()
-                        guard Self.isValidStreamURL(resource.url) else {
-                            throw MusicSourceError.invalidResponse("供应商返回了无效播放地址")
-                        }
-                        let elapsed = Date().timeIntervalSince(startedAt)
-                        ResourceProviderCircuitBreaker.shared.recordHealthy(provider.identifier)
-                        ResourceProviderPerformance.shared.record(
-                            identifier: provider.identifier, succeeded: true, duration: elapsed
-                        )
-                        MusicSourceDiagnostics.shared.record(
-                            event: "resource-provider", source: song.source.rawValue,
-                            provider: resource.providerID, duration: elapsed,
-                            result: "url_returned_direct"
-                        )
-                        return (resource, nil)
-                    } catch {
-                        if Task.isCancelled || error is CancellationError
-                            || (error as? URLError)?.code == .cancelled {
-                            throw CancellationError()
-                        }
-                        let elapsed = Date().timeIntervalSince(startedAt)
-                        if Self.shouldTripCircuitBreaker(for: error) {
-                            ResourceProviderCircuitBreaker.shared.recordFailure(provider.identifier)
-                            ResourceProviderPerformance.shared.record(
-                                identifier: provider.identifier, succeeded: false, duration: elapsed
-                            )
-                        } else {
-                            ResourceProviderCircuitBreaker.shared.recordResourceFailure(provider.identifier)
-                        }
-                        MusicSourceDiagnostics.shared.record(
-                            event: "resource-provider", source: song.source.rawValue,
-                            provider: provider.identifier, duration: elapsed,
-                            result: "resource_unavailable", detail: error.localizedDescription
-                        )
-                        return (nil, "\(provider.displayName)：\(error.localizedDescription)")
-                    }
-                }
-            }
-            var failures: [String] = []
-            while let (resource, failure) = try await group.next() {
-                if let resource {
-                    group.cancelAll()
-                    return resource
-                }
-                if let failure { failures.append(failure) }
-            }
-            throw MusicSourceError.noPlayableURL(
-                source: song.source,
-                details: failures.isEmpty ? "所有并发解析通道均未返回可用地址"
-                    : failures.joined(separator: "；")
+            try Task.checkCancellation()
+            MusicSourceDiagnostics.shared.record(
+                event: "resource-provider", source: song.source.rawValue,
+                provider: resource.providerID, duration: Date().timeIntervalSince(started),
+                result: "server_selected", detail: "track_id=\(song.sourceID); quality=128k"
             )
+            return resource
+        } catch {
+            MusicSourceDiagnostics.shared.record(
+                event: "resource-provider", source: song.source.rawValue,
+                provider: provider.identifier, duration: Date().timeIntervalSince(started),
+                result: Task.isCancelled ? "cancelled" : "server_failed",
+                detail: "track_id=\(song.sourceID); \(error.localizedDescription)"
+            )
+            throw error
         }
     }
 

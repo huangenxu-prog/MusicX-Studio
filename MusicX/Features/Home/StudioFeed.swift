@@ -42,6 +42,7 @@ struct StudioFeed: Decodable {
 }
 
 struct StudioServer {
+    static let defaultAddress = "https://8.153.96.190"
     let base: URL
     let session: URLSession
 

@@ -124,7 +124,7 @@ private struct MusicXPageBackground: View {
 }
 
 struct ContentView: View {
-    @AppStorage("studioServer") private var studioAddress = ""
+    @AppStorage("studioServer") private var studioAddress = StudioServer.defaultAddress
     @State private var studioFeed: StudioFeed?
     @State private var studioOrigin: URL?
     @State private var studioRefreshToken: UUID?
@@ -192,10 +192,10 @@ struct ContentView: View {
     @State private var isBackupImportPresented = false
     @State private var isBackupNoticePresented = false
     @State private var backupNotice = ""
-    @AppStorage("musicx.playbackQuality") private var playbackQualityRaw = MusicQuality.high.rawValue
+    @AppStorage("musicx.playbackQuality") private var playbackQualityRaw = MusicQuality.standard.rawValue
 
     private var selectedMusicQuality: MusicQuality {
-        MusicQuality(rawValue: playbackQualityRaw) ?? .high
+        .standard
     }
 
     private var favorites: Set<Int> {
@@ -382,7 +382,7 @@ struct ContentView: View {
                 Text("音源管理需要验证暗号")
             }
             .sheet(isPresented: $isLightLXSourcePresented) {
-                MXReferenceSources(onPreviewStart: { playerStore.pause() })
+                Text("音源由 Studio 服务端统一管理，客户端本地音源已禁用。").padding()
                     .preferredColorScheme(.light)
             }
     }
@@ -490,12 +490,9 @@ struct ContentView: View {
             .preferredColorScheme(appearanceMode == "light" ? .light : .dark)
             .confirmationDialog("播放设置", isPresented: $isSettingsAlertPresented, titleVisibility: .visible) {
                 Button("标准音质 · 128 kbps") { playbackQualityRaw = MusicQuality.standard.rawValue }
-                Button("高音质 · 320 kbps") { playbackQualityRaw = MusicQuality.high.rawValue }
-                Button("无损音质") { playbackQualityRaw = MusicQuality.lossless.rawValue }
-                Button("Hi-Res") { playbackQualityRaw = MusicQuality.hires.rawValue }
                 Button("取消", role: .cancel) { }
             } message: {
-                Text("当前音质：\(qualityDisplayName(selectedMusicQuality))。不同音源实际支持的最高音质可能不同。")
+                Text("当前音质：\(qualityDisplayName(selectedMusicQuality))。Studio 当前仅支持标准音质。")
             }
             .onReceive(NotificationCenter.default.publisher(for: .musicXRemoteNextTrack)) { _ in
                 stepSong(by: 1)
@@ -1807,7 +1804,7 @@ struct ContentView: View {
                         }
                     }
                     .sheet(isPresented: $isLXSourceTestPresented) {
-                        LXSourceTestPanel()
+                        Text("音源由 Studio 服务端统一管理，客户端本地音源已禁用。").padding()
                             .preferredColorScheme(.dark)
                     }
                 }
@@ -2838,7 +2835,7 @@ struct ContentView: View {
                 guard playbackRequestID == requestID else { return }
                 MusicSourceDiagnostics.shared.record(
                     event: "playback-retry-url-ready", source: onlineSong.source.rawValue,
-                    provider: "playback-pipeline", duration: Date().timeIntervalSince(retryStartedAt),
+                    provider: "studio-server", duration: Date().timeIntervalSince(retryStartedAt),
                     result: "success", detail: "playback_id=\(retryDiagnosticID)"
                 )
                 playerStore.play(url: url, title: onlineSong.title, artist: onlineSong.artist,
@@ -3131,7 +3128,7 @@ struct ContentView: View {
                     let resolutionDuration = Date().timeIntervalSince(playbackStartedAt)
                     MusicSourceDiagnostics.shared.record(
                         event: "playback-url-ready", source: onlineSong.source.rawValue,
-                        provider: "playback-pipeline", duration: resolutionDuration,
+                        provider: "studio-server", duration: resolutionDuration,
                         result: "success", detail: "playback_id=\(playbackDiagnosticID)"
                     )
                     currentSong = song

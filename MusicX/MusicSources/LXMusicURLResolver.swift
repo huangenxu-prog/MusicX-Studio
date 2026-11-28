@@ -109,7 +109,7 @@ struct LXMusicURLResolver: MusicURLResolving, @unchecked Sendable {
     }
 
     private func resourceCacheKey(for song: MusicSong, quality: MusicQuality) -> String {
-        "playback-resource|\(song.source.rawValue)|\(song.sourceID)|\(quality.rawValue)"
+        "studio-playback-resource-v1|\(song.source.rawValue)|\(song.sourceID)|128k"
     }
 
     private func resolve(song: MusicSong, quality: MusicQuality, useCache: Bool) async throws -> URL {
@@ -117,7 +117,7 @@ struct LXMusicURLResolver: MusicURLResolving, @unchecked Sendable {
         if useCache,
            let cached: ResolvedMusicResource = await MusicCache.shared.value(
                 for: cacheKey, as: ResolvedMusicResource.self
-           ) {
+           ), cached.providerID == "studio-server" {
             MusicSourceDiagnostics.shared.record(
                 event: "resolve", source: song.source.rawValue,
                 provider: cached.providerID, duration: 0, result: "cache_hit"
@@ -127,42 +127,13 @@ struct LXMusicURLResolver: MusicURLResolving, @unchecked Sendable {
 
         let resource = try await MusicResourceEngine(session: session)
             .resolveResource(song: song, quality: quality)
-        await MusicCache.shared.insert(resource, for: cacheKey, ttl: 5 * 60)
+        await MusicCache.shared.insert(resource, for: cacheKey, ttl: 20)
         return resource.url
     }
 
     /// Entry point used only by the MusicX legacy supplier adapter. It bypasses
     /// the public cache boundary and never calls the resource engine recursively.
     func resolveFromLegacyLibrary(song: MusicSong, quality: MusicQuality) async throws -> URL? {
-        var nativeFailure: Error?
-        do {
-            if let nativeURL = try await resolveNative(song: song, quality: quality) {
-                return nativeURL
-            }
-        } catch {
-            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
-                throw CancellationError()
-            }
-            nativeFailure = error
-        }
-
-        do {
-            if let fallbackURL = try await resolveAlternativeSource(song: song, quality: quality) {
-                return fallbackURL
-            }
-        } catch {
-            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
-                throw CancellationError()
-            }
-            if let nativeFailure {
-                throw MusicSourceError.invalidResponse(
-                    "原生音源失败：\(nativeFailure.localizedDescription)；跨平台回退失败：\(error.localizedDescription)"
-                )
-            }
-            throw error
-        }
-
-        if let nativeFailure { throw nativeFailure }
         return nil
     }
 
@@ -170,7 +141,7 @@ struct LXMusicURLResolver: MusicURLResolving, @unchecked Sendable {
     /// This entry point keeps only the cross-platform fallback inside the legacy adapter.
     func resolveCrossPlatformFallback(song: MusicSong, quality: MusicQuality, excludedURLIDs: Set<String> = []) async throws -> URL? {
         try Task.checkCancellation()
-        return try await resolveAlternativeSource(song: song, quality: quality, excludedURLIDs: excludedURLIDs)
+        return nil
     }
 
     /// Resolve only the source-native ID. IDs are never passed between providers.
@@ -596,7 +567,7 @@ struct LXMusicURLResolver: MusicURLResolving, @unchecked Sendable {
             quality: quality,
             excludingProviderIDs: excludedProviders
         )
-        await MusicCache.shared.insert(resource, for: cacheKey, ttl: 5 * 60)
+        await MusicCache.shared.insert(resource, for: cacheKey, ttl: 20)
         MusicSourceDiagnostics.shared.record(
             event: "playback-provider-fallback",
             source: song.source.rawValue,

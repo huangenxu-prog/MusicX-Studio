@@ -27,7 +27,7 @@ struct MXLightQualityPicker: View {
                     Text("播放音质")
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(MXLight.ink)
-                    Text("勾选的是当前音质偏好")
+                    Text("Studio 服务端当前支持标准音质")
                         .font(.system(size: 12))
                         .foregroundStyle(MXLight.muted)
                 }
@@ -41,7 +41,7 @@ struct MXLightQualityPicker: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                    let isSelected = selectedQualityRaw == option.0.rawValue
+                    let isSelected = option.0 == .standard
                     Button {
                         selectedQualityRaw = option.0.rawValue
                         dismiss()
@@ -70,6 +70,8 @@ struct MXLightQualityPicker: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(option.0 != .standard)
+                    .opacity(option.0 == .standard ? 1 : 0.45)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                     if index < options.count - 1 {
                         MXLight.line.frame(height: 0.5)
@@ -79,7 +81,7 @@ struct MXLightQualityPicker: View {
             .padding(.horizontal, 16)
             .background(MXLight.paper, in: RoundedRectangle(cornerRadius: 18))
 
-            Text("切换后在下一次取链或重新播放时生效，实际音质取决于音源。")
+            Text("高音质选项暂不可用；所有播放均通过 Studio 服务端解析。")
                 .font(.system(size: 12))
                 .foregroundStyle(MXLight.muted)
                 .padding(.top, 14)
