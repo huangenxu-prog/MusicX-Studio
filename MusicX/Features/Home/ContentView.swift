@@ -819,8 +819,16 @@ struct ContentView: View {
                 songs: songs.map(lightSong), collections: homeOfficialCollections.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
                 onDaily: { discoveryRoute = .daily },
+                onDailyPlay: {
+                    Task { @MainActor in
+                        let queue = (try? await PlatformCollectionCatalog().firstTwoPlatformRecommendations(count: 50)) ?? []
+                        if let first = queue.first { playCollectionTrack(first, in: queue) }
+                        else { discoveryRoute = .daily }
+                    }
+                },
                 onFavorites: { discoveryRoute = .featuredPick },
                 onCharts: { discoveryRoute = .charts },
+                onChart: { name in discoveryRoute = .chart(name) },
                 onNew: { discoveryRoute = .newReleases },
                 onAllCollections: { discoveryRoute = .featuredPlaylists },
                 onScene: openLightScene,
