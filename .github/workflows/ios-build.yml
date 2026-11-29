@@ -43,14 +43,6 @@ jobs:
             tests/main.swift -o /tmp/test-library-queue
           /tmp/test-library-queue
 
-      - name: Test LX source restore and crash recovery
-        run: |
-          swiftc -parse-as-library \
-            MusicX/ResourceEngine/LXCompatibility/LXSourceLibrary.swift \
-            tests/source-archive.swift \
-            -o /tmp/test-source-archive
-          /tmp/test-source-archive
-
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -71,14 +63,6 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Smoke test LX JavaScriptCore bridge on macOS
-        run: |
-          swiftc -framework JavaScriptCore \
-            MusicX/ResourceEngine/LXCompatibility/LXSourceScriptHost.swift \
-            scripts/test-lx-bridge.swift \
-            -o /tmp/test-lx-bridge
-          /tmp/test-lx-bridge
-
       - name: Archive for physical iOS devices (unsigned)
         run: |
           xcodebuild \
@@ -93,14 +77,9 @@ jobs:
       - name: Verify archived background audio configuration
         run: |
           python3 - <<'PYCODE'
-          import json
           from pathlib import Path
           bundle = Path('build/MusicX.xcarchive/Products/Applications/MusicX.app/BundledLXSources.json')
-          scripts = json.loads(bundle.read_text())
-          assert len(scripts) == 4, 'Built-in LX sources missing from IPA'
-          assert {s['id'] for s in scripts} == {'builtin-xinghai', 'builtin-hello-world', 'builtin-fish', 'builtin-hyw'}, 'Wrong LX source identities'
-          assert all(s['contents'].strip() for s in scripts)
-          print('Verified four bundled LX scripts in archived app')
+          assert not bundle.exists(), 'Local LX scripts must not be shipped in Studio IPA'
           PYCODE
           test -s build/MusicX.xcarchive/Products/Applications/MusicX.app/Settings.bundle/Root.plist
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' build/MusicX.xcarchive/Products/Applications/MusicX.app/Info.plist
@@ -118,7 +97,7 @@ jobs:
           assert info["CFBundleShortVersionString"]=="2.0.3"
           assert info["CFBundleVersion"]=="4"
           source=Path("MusicX/ResourceEngine/Scheduling/MusicResourceEngine.swift").read_text()
-          route=source.split("func resolveResource(",1)[1].split("/// HTTP 4xx",1)[0]
+          route=source.split("func resolveResource(",1)[1].split("private static func isValidStreamURL",1)[0]
           assert "StudioNativeAudioProvider" in route and "server_selected" in route
           assert all(x not in route for x in ("ImportedLXSourceProvider(", "CrossPlatformFallbackProvider(", "QQChkszAudioProvider(", "NetEaseNativeAudioProvider(", "KumonePyncmdAudioSourceProvider("))
           print("Studio identity and server-only route verified")

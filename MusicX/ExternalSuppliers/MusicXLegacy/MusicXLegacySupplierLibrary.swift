@@ -7,7 +7,7 @@ import Foundation
 /// Kumone's pyncmd implementation calls the same GDStudio URL endpoint already
 /// present in the legacy library. It is therefore represented by that existing
 /// route rather than registered twice and issuing duplicate network requests.
-struct MusicXLegacySupplierLibrary: MusicResourceProvider, MusicCatalogSearchProvider {
+struct MusicXLegacySupplierLibrary: MusicCatalogSearchProvider {
     let identifier = "musicx-legacy-library"
     let displayName = "MusicX 原有音源库"
 
@@ -294,21 +294,4 @@ struct MusicXLegacySupplierLibrary: MusicResourceProvider, MusicCatalogSearchPro
         }
     }
 
-    func resolve(song: MusicSong, quality: MusicQuality) async throws -> ResolvedMusicResource? {
-        let resolver = LXMusicURLResolver(session: session)
-        let resolvedURL: URL?
-        if song.source == .qq {
-            // QQ native endpoints are registered independently in the resource engine.
-            // The legacy adapter is retained only for cross-platform fallback here.
-            resolvedURL = try await resolver.resolveCrossPlatformFallback(song: song, quality: quality)
-        } else {
-            resolvedURL = try await resolver.resolveFromLegacyLibrary(song: song, quality: quality)
-        }
-        guard let url = resolvedURL else { return nil }
-        return ResolvedMusicResource(
-            url: url,
-            providerID: identifier,
-            providerName: displayName
-        )
-    }
 }

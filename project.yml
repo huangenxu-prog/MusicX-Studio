@@ -14,7 +14,7 @@ targets:
     platform: iOS
     sources:
       - path: MusicX
-        excludes: [CloudSources.json]
+        excludes: [CloudSources.json, Resources/BundledLXSources.json, ResourceEngine/LXCompatibility]
     info:
       path: MusicX/Info.plist
       properties:
