@@ -4,7 +4,7 @@ import UIKit
 // MusicX warm-light skin. The classic dark views and all playback/data services
 // remain separate; these components are presentation only.
 enum MXLight {
-    static let background = Color(red: 247/255, green: 245/255, blue: 241/255)
+    static let background = Color.white
     static let ink = Color(red: 27/255, green: 26/255, blue: 23/255)
     static let muted = Color(red: 117/255, green: 111/255, blue: 101/255)
     static let teal = Color(red: 47/255, green: 93/255, blue: 98/255)
@@ -247,7 +247,8 @@ struct MXStudioHomeTitle: View {
 struct MXStudioHomeHero: View {
     let onDaily: () -> Void
     let onDailyPlay: () -> Void
-    let onRadio: () -> Void
+    let onFavorites: () -> Void
+    let onFavoritesPlay: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             MXStudioHomeTitle(title: "一键随心听", subtitle: "每日推荐", onMore: onDaily)
@@ -257,7 +258,7 @@ struct MXStudioHomeHero: View {
                     card("每日推荐", subtitle: "为你精选的专属歌单", artwork: "studio_home_vinyl",
                          open: onDaily, play: onDailyPlay)
                     card("我喜欢", subtitle: "收藏的每一首好音乐", artwork: "daily_recommend",
-                         open: onRadio, play: onRadio)
+                         open: onFavorites, play: onFavoritesPlay)
                 }.padding(.horizontal, 18)
             }
         }

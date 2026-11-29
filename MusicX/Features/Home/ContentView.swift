@@ -1081,7 +1081,12 @@ struct ContentView: View {
                     playCollectionTrack(first, in: daily?.items.compactMap(\.song) ?? [])
                 } else { discoveryRoute = .daily }
             },
-            onRadio: { discoveryRoute = .featuredPick }
+            onFavorites: { discoveryRoute = .featuredPick },
+            onFavoritesPlay: {
+                let queue = favoriteSongs.compactMap(\.onlineSong)
+                if let first = queue.first { playCollectionTrack(first, in: queue) }
+                else { discoveryRoute = .featuredPick }
+            }
         )
         MXStudioChartStrip(onMore: { discoveryRoute = .charts }, onChart: studioChart)
         MXStudioHomeSongs(title: "新歌速递",
@@ -1103,9 +1108,8 @@ struct ContentView: View {
             }
         }
         VStack(alignment: .leading, spacing: 10) {
-            MXStudioHomeTitle(title: "猜你喜欢", onMore: {
+            MXStudioHomeTitle(title: "猜你喜欢", onMore: guess == nil || server == nil ? nil : {
                 if let guess, let server { discoveryRoute = .studio(StudioDestination(section: guess, server: server)) }
-                else { discoveryRoute = .featuredPick }
             })
             if guessTracks.isEmpty {
                 Text("暂无推荐歌曲").font(.system(size: 13)).foregroundStyle(.secondary)
