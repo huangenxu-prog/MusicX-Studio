@@ -18,6 +18,8 @@ from . import detail as membership_cache
 from .playback import resolver
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+from .official_media import router as official_media_router
+app.include_router(official_media_router)
 basic = HTTPBasic()
 files = Path(__file__).parent
 
