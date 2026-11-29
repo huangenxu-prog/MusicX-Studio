@@ -26,12 +26,12 @@ struct MXReferencePlayer: View {
     let onSeek: (Double) -> Void
     let onRepeat: () -> Void
     let onShuffle: () -> Void
+    let onOrder: (PlaybackOrder) -> Void
     let onFavorite: () -> Void
     let onQueuePlay: (Int) -> Void
     let onRemoveQueue: (Int) -> Void
     let onClearQueue: () -> Void
     let onMoveQueue: (IndexSet, Int) -> Void
-    let onQuality: () -> Void
     let onSleepTimer: () -> Void
 
     @State private var isScrubbing = false
@@ -163,10 +163,18 @@ struct MXReferencePlayer: View {
             Menu {
                 Button(isFavorite ? "取消收藏" : "收藏歌曲", systemImage: isFavorite ? "heart.slash" : "heart", action: onFavorite)
                     .disabled(song == nil)
-                Button("音质选择", systemImage: "waveform", action: onQuality)
                 Button("睡眠定时", systemImage: "moon.zzz", action: onSleepTimer)
-                Button(shuffle ? "关闭随机播放" : "开启随机播放", systemImage: "shuffle", action: onShuffle)
-                Button(repeatLabel, systemImage: repeatMode == 2 ? "repeat.1" : "repeat", action: onRepeat)
+                Menu {
+                    ForEach(PlaybackOrder.allCases, id: \.rawValue) { order in
+                        Button {
+                            onOrder(order)
+                        } label: {
+                            Label(order.title, systemImage: repeatMode == order.rawValue ? "checkmark" : order.symbol)
+                        }
+                    }
+                } label: {
+                    Label("播放模式 · " + repeatLabel, systemImage: PlaybackOrder(stored: repeatMode).symbol)
+                }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(.white).frame(width: 44, height: 44)
@@ -175,7 +183,7 @@ struct MXReferencePlayer: View {
     }
 
     private var repeatLabel: String {
-        repeatMode == 2 ? "单曲循环" : repeatMode == 1 ? "列表循环" : "顺序播放"
+        PlaybackOrder(stored: repeatMode).title
     }
 
     private var timeline: some View {
@@ -281,7 +289,7 @@ struct MXReferencePlayer: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 queueModeButton(shuffle ? "随机开启" : "随机", icon: "shuffle", active: shuffle, action: onShuffle)
-                queueModeButton(repeatLabel, icon: repeatMode == 2 ? "repeat.1" : "repeat", active: repeatMode != 0, action: onRepeat)
+                queueModeButton(repeatLabel, icon: PlaybackOrder(stored: repeatMode).symbol, active: repeatMode != 0, action: onRepeat)
             }
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
