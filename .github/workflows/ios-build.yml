@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - test
       - cleanup/lx-upstream-alignment
       - ios/initial-scaffold
       - home/final-design-asset-pass
@@ -30,7 +31,7 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode.app
+          sudo xcode-select -s /Applications/Xcode_26.6.app
           xcodebuild -showsdks | grep iphoneos26
 
       - name: Test Studio cached launch and outage recovery
