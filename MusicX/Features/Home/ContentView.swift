@@ -24,14 +24,14 @@ private struct MusicXBackupDocument: FileDocument {
 
 private enum MainTab: String, CaseIterable {
     case home = "首页"
-    case playlists = "歌单"
+    case playlists = "发现"
     case search = "搜索"
     case library = "音乐库"
 
     var symbol: String {
         switch self {
         case .home: "house.fill"
-        case .playlists: "music.note"
+        case .playlists: "safari"
         case .search: "magnifyingglass"
         case .library: "music.note"
         }
