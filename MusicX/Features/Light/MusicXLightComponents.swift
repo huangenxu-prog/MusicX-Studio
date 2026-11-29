@@ -715,7 +715,8 @@ struct MXLightLibrary: View {
     let onFavorite: (Int) -> Void
     let onPlaylist: (String) -> Void
     let onImport: () -> Void
-    let onSettings: () -> Void
+    let onBackup: () -> Void
+    let onRestore: () -> Void
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -730,10 +731,14 @@ struct MXLightLibrary: View {
                             .foregroundStyle(Color.gray)
                     }
                     Spacer()
-                    Button(action: onSettings) {
+                    Menu {
+                        Button("导出收藏与歌单", systemImage: "square.and.arrow.up", action: onBackup)
+                        Button("从备份恢复", systemImage: "square.and.arrow.down", action: onRestore)
+                    } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 22)).frame(width: 40, height: 40)
                     }
+                    .accessibilityLabel("音乐数据备份")
                 }
                 .foregroundStyle(Color.black)
                 .padding(.bottom, 23)
@@ -982,119 +987,6 @@ struct MXLightChrome: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? .isSelected : [])
-    }
-}
-
-struct MXLightSettings: View {
-    let onSources: () -> Void
-    let onBackup: () -> Void
-    let onRestore: () -> Void
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 19)).frame(width: 40, height: 42, alignment: .leading)
-                }
-                Spacer()
-                Text("更多").font(.system(size: 16, weight: .bold))
-                Spacer()
-                // Keep the centered title without a decorative, inert action.
-                Color.clear.frame(width: 40, height: 42)
-                    .accessibilityHidden(true)
-            }
-            .foregroundStyle(MXLight.ink)
-            .padding(.horizontal, 24)
-            .padding(.top, 6)
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    sectionLabel("音乐数据")
-                    card {
-                        Menu {
-                            Button("导出收藏与歌单", systemImage: "square.and.arrow.up",
-                                   action: onBackup)
-                            Button("从备份恢复", systemImage: "square.and.arrow.down",
-                                   action: onRestore)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "externaldrive")
-                                    .font(.system(size: 17))
-                                    .frame(width: 34, height: 34)
-                                    .background(MXLight.cream, in: Circle())
-                                Text("音乐数据备份")
-                                    .font(.system(size: 15, weight: .semibold))
-                                Spacer()
-                                Text("导出 / 恢复")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(MXLight.muted)
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 13))
-                            }
-                            .foregroundStyle(MXLight.ink)
-                            .frame(height: 57)
-                            .contentShape(Rectangle())
-                        }
-                    }
-
-                    sectionLabel("高级功能")
-                    card {
-                        row("音源管理", icon: "music.note.list", action: onSources)
-                    }
-
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 20)
-                .padding(.bottom, 30)
-            }
-        }
-        .background(MXLight.background.ignoresSafeArea())
-        .preferredColorScheme(.light)
-    }
-
-    private func sectionLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .medium))
-            .tracking(1.8)
-            .foregroundStyle(MXLight.muted)
-            .padding(.top, 25)
-            .padding(.bottom, 11)
-    }
-
-    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 0, content: content)
-            .padding(.horizontal, 15)
-            .background(MXLight.paper, in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    private func row(_ title: String, icon: String, hint: String? = nil,
-                     action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 17))
-                    .foregroundStyle(MXLight.ink)
-                    .frame(width: 34, height: 34)
-                    .background(MXLight.cream, in: Circle())
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(MXLight.ink)
-                Spacer(minLength: 6)
-                if let hint {
-                    Text(hint)
-                        .font(.system(size: 12))
-                        .foregroundStyle(MXLight.muted)
-                        .lineLimit(1)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13))
-                    .foregroundStyle(MXLight.ink)
-            }
-            .frame(height: 57)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
