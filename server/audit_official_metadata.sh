@@ -29,10 +29,11 @@ entry=$(find "$stage/host" -maxdepth 3 -type f -name index.cjs -print -quit)
 test -n "$entry"
 cp -a "$rpc" "$stage/rpc"
 chmod -R a+rX "$stage/host" "$stage/rpc"
-archive="$data/temp/online-metadata_v0.4.11.alix"
+chown -R "$account:$account" "$stage/host"
+archive="$stage/online-metadata_v0.4.11.alix"
 curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 -o "$archive" https://github.com/any-listen/any-listen-extension-online-metadata/releases/download/v0.4.11/online-metadata_v0.4.11.alix
 echo "5eb355e46a89b92ef1d44ecd42ab427c3665251d9b9e43f1ed7fb75f8636fb3e  $archive" | sha256sum -c -
-chown "$account:$account" "$archive"
+chmod 0644 "$archive"
 python3 - "$data/config.cjs" <<'PY'
 import json,secrets,sys
 from pathlib import Path
@@ -58,6 +59,10 @@ done
 grep -Fq "App initialized successfully" "$data/startup.log" || { echo HOST_INITIALIZATION_TIMEOUT; exit 1; }
 curl -fsS --max-time 3 http://127.0.0.1:9501/ -o /dev/null
 echo HOST_INITIALIZED
+# Keep the verified archive outside runtime-managed data/temp; confirm readability after startup.
+echo "5eb355e46a89b92ef1d44ecd42ab427c3665251d9b9e43f1ed7fb75f8636fb3e  $archive" | sha256sum -c -
+runuser -u "$account" -- test -r "$archive"
+echo EXTENSION_ARCHIVE_READABLE
 cat >"$data/audit.mjs" <<'JS'
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -89,7 +94,7 @@ try {
   const ext=rpc.createRemoteGroup('extension',{timeout:30000});
   const before=await ext.getExtensionList();
   if(before.some(e=>e.id==='musicxstudio-lx-direct'))throw Error('Wrong host: playback extension present');
-  const parsed=await ext.downloadAndParseExtension(path.join(data,'temp','online-metadata_v0.4.11.alix'));
+  const parsed=await ext.downloadAndParseExtension(path.join(path.dirname(data),'online-metadata_v0.4.11.alix'));
   if(parsed.id!=='online-metadata'||parsed.version!=='0.4.11')throw Error('Unexpected extension identity');
   await ext.installExtension(parsed);
   let loaded=(await ext.getExtensionList()).find(e=>e.id===parsed.id);
