@@ -358,8 +358,13 @@ struct ContentView: View {
                     studioRefreshToken = nil
                     studioFeed = server.cached()
                 }
+                var didWarm = false
                 while !Task.isCancelled {
                     await refreshStudio(server)
+                    if !didWarm, let feed = studioFeed {
+                        didWarm = true
+                        Task(priority: .utility) { await StudioHomePrewarmer.shared.warm(feed, server: server) }
+                    }
                     if studioFeed == nil && !Task.isCancelled {
                         async let a: Void = loadHomeSongs()
                         async let b: Void = loadOfficialCollections()
@@ -1294,7 +1299,7 @@ struct ContentView: View {
                 Group {
                     if light { MXLightArtwork(url: item.artworkURL, size: width, variant: index) }
                     else {
-                        AsyncImage(url: item.artworkURL) { phase in
+                        StudioCachedImage(url: item.artworkURL) { phase in
                             if let image = phase.image { image.resizable().scaledToFill() }
                             else { artworkFallback(tint: MusicXTheme.blue) }
                         }
@@ -1640,7 +1645,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Group {
                     if let url = collection.artworkURL {
-                        AsyncImage(url: url) { phase in
+                        StudioCachedImage(url: url) { phase in
                             if let image = phase.image {
                                 image.resizable().scaledToFill()
                             } else {
@@ -1726,7 +1731,7 @@ struct ContentView: View {
     private func albumArtwork(_ song: MusicSong?, tint: Color, width: CGFloat, height: CGFloat) -> some View {
         Group {
             if let url = song?.artworkURL {
-                AsyncImage(url: url) { phase in
+                StudioCachedImage(url: url) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() } else { artworkFallback(tint: tint) }
                 }
             } else { artworkFallback(tint: tint) }
@@ -2803,7 +2808,7 @@ struct ContentView: View {
     @ViewBuilder
     private var playerArtwork: some View {
         if let url = resolvedArtworkURL ?? currentSong?.onlineSong?.artworkURL {
-            AsyncImage(url: url) { phase in
+            StudioCachedImage(url: url) { phase in
                 if let image = phase.image {
                     image.resizable().scaledToFill()
                 } else {
@@ -2913,10 +2918,11 @@ struct ContentView: View {
             searchError = "当前歌曲暂不可播放"
             return
         }
+        guard !isResolvingSong else { return }
+        let resumeAt = playerStore.currentTime
         let retryCount = playbackRetryCounts[song.id, default: 0]
-        // Imported LX scripts are independent candidates in addition to the
-        // built-in providers. Permit bounded retries across distinct scripts.
-        guard retryCount < 8 else {
+        // Retry through the sole cloud address service, never a local provider.
+        guard retryCount < 2 else {
             playerStore.stop()
             searchError = "当前歌曲暂不可播放，请手动选择其他歌曲"
             return
@@ -2959,7 +2965,8 @@ struct ContentView: View {
                 playerStore.play(url: url, title: onlineSong.title, artist: onlineSong.artist,
                                  album: onlineSong.album, artworkURL: onlineSong.artworkURL,
                                  artworkSong: onlineSong, diagnosticID: retryDiagnosticID,
-                                 requestedAt: retryStartedAt, diagnosticSource: onlineSong.source.rawValue)
+                                 requestedAt: retryStartedAt, diagnosticSource: onlineSong.source.rawValue,
+                                 startAt: resumeAt)
                 prefetchUpcomingTracks(after: song)
             } catch is CancellationError {
                 return
@@ -3152,7 +3159,7 @@ struct ContentView: View {
 
     private func toggleCurrentPlayback() {
         guard let song = currentSong, !isResolvingSong else { return }
-        if restoredPosition != nil { select(song) }
+        if restoredPosition != nil || playerStore.errorMessage != nil { select(song) }
         else { playerStore.togglePlayback() }
     }
 
@@ -3598,7 +3605,7 @@ struct SongArtworkView: View {
     var body: some View {
         Group {
             if let url = resolvedURL ?? song.artworkURL {
-                AsyncImage(url: url) { phase in
+                StudioCachedImage(url: url) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()
                     } else {

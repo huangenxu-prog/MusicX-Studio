@@ -378,3 +378,38 @@ class StudioTest(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class StudioContentArchitectureTest(unittest.TestCase):
+    def test_complete_playlist_pagination_and_repeat_guard(self):
+        from .studio_content import pages
+        rows=[{"sourceID":str(i)} for i in range(125)]
+        self.assertEqual(pages(lambda offset,page:(rows[offset:offset+50],125,None),lambda x:x,50),rows)
+        with self.assertRaises(ValueError):
+            pages(lambda offset,page:(rows[:50],125,True),lambda x:x,50)
+        with self.assertRaises(ValueError):
+            pages(lambda offset,page:(rows[:50] if offset==0 else [],125,None),lambda x:x,50)
+
+    def test_netease_full_order_and_metadata(self):
+        from .studio_content import full_playlist
+        def song(i):return {"id":i,"name":"Song "+str(i),"ar":[{"name":"Artist"}],"al":{"id":7,"name":"Album"}}
+        with patch("server.providers.request",side_effect=[
+            {"playlist":{"trackCount":3,"trackIds":[{"id":3},{"id":1},{"id":2}],"tracks":[song(1)]}},
+            {"songs":[song(2),song(3)]}
+        ]):
+            self.assertEqual([x["sourceID"] for x in full_playlist("wy","123")],["3","1","2"])
+
+    def test_qq_metadata_preserved(self):
+        from .studio_content import qq_song
+        result=qq_song({"mid":"mid","id":42,"title":"Track","singer":[{"name":"Artist"}],
+                         "file":{"media_mid":"real-media"},"album":{"mid":"album","name":"Record"}})
+        self.assertEqual((result["songId"],result["strMediaMid"]),(42,"real-media"))
+
+    def test_content_snapshot_stale_fallback(self):
+        from .studio_content import content
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,STUDIO_DB=tmp+"/db"):
+            result=[song("wy","1")]
+            with patch("server.studio_content.query",return_value=result):
+                self.assertEqual(content("genre","all","","轻音乐",1,50),result)
+            with patch("server.studio_content.query",side_effect=ValueError("upstream unavailable")):
+                self.assertEqual(content("genre","all","","轻音乐",1,50,True),result)

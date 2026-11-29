@@ -330,15 +330,8 @@ final class PlayerStore: ObservableObject {
                 }
                 for candidateURL in candidateURLs {
                     guard !Task.isCancelled else { return }
-                    let cacheKey = "artwork-data|\(candidateURL.absoluteString)"
-                    var data: Data? = await MusicCache.shared.value(for: cacheKey)
-                    if data == nil,
-                       let (downloaded, response) = try? await URLSession.shared.data(from: candidateURL),
-                       (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true {
-                        data = downloaded
-                        await MusicCache.shared.insert(downloaded, for: cacheKey, ttl: 7 * 24 * 60 * 60)
-                    }
-                    if let data, let image = UIImage(data: data) {
+                    if let data = await StudioArtworkRepository.shared.data(for: candidateURL),
+                       let image = UIImage(data: data) {
                         guard !Task.isCancelled, let self, self.artworkRequestID == requestID else { return }
                         self.artworkImage = image
                         self.updateNowPlayingInfo()

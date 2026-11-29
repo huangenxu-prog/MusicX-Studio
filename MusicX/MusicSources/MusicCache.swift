@@ -20,7 +20,13 @@ actor MusicCache {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    func value<Value: Decodable>(for key: String, as type: Value.Type = Value.self) -> Value? {
+    private func permanent(_ key: String) -> Bool {
+        key.hasPrefix("lyrics-v2|") || key.hasPrefix("artwork-data|") || key.hasPrefix("artwork-url|")
+            || key.hasPrefix("studio-song-metadata|")
+    }
+
+    func value<Value: Decodable>(for key: String, as type: Value.Type = Value.self) async -> Value? {
+        if permanent(key), let saved = await StudioPersistentStore.shared.read(type, key: key) { return saved }
         let url = fileURL(for: key)
         guard let data = try? Data(contentsOf: url),
               let entry = try? JSONDecoder().decode(Entry.self, from: data) else {
@@ -33,7 +39,11 @@ actor MusicCache {
         return try? JSONDecoder().decode(Value.self, from: entry.payload)
     }
 
-    func insert<Value: Encodable>(_ value: Value, for key: String, ttl: TimeInterval) {
+    func insert<Value: Encodable>(_ value: Value, for key: String, ttl: TimeInterval) async {
+        if permanent(key) {
+            await StudioPersistentStore.shared.write(value, key: key)
+            return
+        }
         guard ttl > 0, let payload = try? JSONEncoder().encode(value) else { return }
         let entry = Entry(expiresAt: Date().addingTimeInterval(ttl), payload: payload)
         guard let data = try? JSONEncoder().encode(entry) else { return }

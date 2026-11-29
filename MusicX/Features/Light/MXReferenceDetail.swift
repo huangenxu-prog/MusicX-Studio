@@ -404,10 +404,7 @@ struct MXReferenceDetail: View {
         if let fixedArtwork {
             image = UIImage(named: fixedArtwork)
         } else if let url = headerCover, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 12
-            if let (data, response) = try? await URLSession.shared.data(for: request),
-               (response as? HTTPURLResponse)?.statusCode == 200 {
+            if let data = await StudioArtworkRepository.shared.data(for: url) {
                 image = UIImage(data: data)
             } else { image = nil }
         } else { image = nil }
@@ -908,15 +905,26 @@ struct MXReferenceDetail: View {
     @MainActor private func load(forceRefresh: Bool = false) async {
         isLoading = true
         errorText = nil
-        if !forceRefresh { tracks = []; playlists = [] }
+        let cacheKey = "detail|" + (UserDefaults.standard.string(forKey: "studioServer") ?? StudioServer.defaultAddress) + "|" + route.id
+        let isLocal: Bool
+        switch route {
+        case .featuredPick: isLocal = true
+        case .studio(let dest): isLocal = dest.item == nil && dest.tracks != nil
+        default: isLocal = false
+        }
+        if !isLocal {
+            if case .studio(let dest) = route, let saved = dest.cachedSongs(), !saved.isEmpty { tracks = saved }
+            else if let saved = await StudioPersistentStore.shared.read([MusicSong].self,key: cacheKey), !saved.isEmpty { tracks = saved }
+        }
+        let lastGood = tracks
+        if !tracks.isEmpty { isLoading = false }
         defer { isLoading = false }
         let catalog = MusicCatalogSearchEngine()
         do {
             switch route {
             case .studio(let dest): tracks = try await dest.load()
             case .daily:
-                tracks = try await PlatformCollectionCatalog()
-                    .firstTwoPlatformRecommendations(count: 50)
+                tracks = try await catalog.dailyRecommendedSongs(count: 50)
             case .featuredPick:
                 tracks = favorites
             case .charts:
@@ -934,7 +942,7 @@ struct MXReferenceDetail: View {
                 playlists = try await catalog.featuredPlaylists(count: 30, forceRefresh: forceRefresh)
             case .playlistByID(let playlist):
                 tracks = try await catalog.playlistTracks(
-                    playlistID: playlist.sourceID, source: playlist.source, count: 100, forceRefresh: forceRefresh)
+                    playlistID: playlist.sourceID, source: playlist.source, count: 100, forceRefresh: true)
             case .playlist(let name):
                 tracks = try await catalog.playlistTracks(keyword: name, count: 50, forceRefresh: forceRefresh)
             case .album(let title, let artist):
@@ -962,21 +970,29 @@ struct MXReferenceDetail: View {
                         && ids.insert($0.id).inserted
                     }
                 } else if subtitle == "场景歌单" {
-                    tracks = try await catalog.playlistTracks(keyword: keyword, count: 50, forceRefresh: forceRefresh)
+                    tracks = try await StudioContentAPI().request([MusicSong].self, operation: "scene", keyword: keyword, limit: 50, refresh: true)
                 } else {
-                    tracks = try await catalog.search(
-                        keyword: keyword, source: .netease, count: 50)
+                    tracks = try await catalog.categoryTracks(keyword: keyword, count: 50)
                 }
             }
             if isArtist {
                 var seen = Set<String>()
                 tracks = Array(tracks.filter { seen.insert($0.id).inserted }.prefix(30))
             }
+            if !isLocal {
+                if tracks.isEmpty && !lastGood.isEmpty { tracks = lastGood }
+                if !tracks.isEmpty {
+                    await StudioPersistentStore.shared.write(tracks,key: cacheKey)
+                    let snapshot = tracks
+                    Task(priority: .utility) { await StudioHomePrewarmer.shared.cache(snapshot) }
+                }
+            }
             if tracks.isEmpty && playlists.isEmpty && errorText == nil {
                 errorText = "暂无可展示内容，请稍后重试"
             }
         } catch {
-            if tracks.isEmpty && playlists.isEmpty { errorText = "加载失败：\(error.localizedDescription)" }
+            if tracks.isEmpty && !lastGood.isEmpty { tracks = lastGood }
+            if tracks.isEmpty && playlists.isEmpty && !Task.isCancelled { errorText = "加载失败，请稍后重试" }
         }
     }
 }

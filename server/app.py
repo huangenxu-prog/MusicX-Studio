@@ -96,6 +96,25 @@ def detail(rid:str):
     return Response(raw,media_type="application/json",headers={"Cache-Control":"public,max-age=600"})
 
 
+# Versioned metadata-only gateway. The audio URL resolver is unchanged.
+@app.get("/api/v1/content")
+def studio_content(operation: Literal["playlist","search","album-search","playlists","genre","scene","chart","daily"],
+                   platform: Literal["wy","tx","kg","kw","all"]="all",
+                   identity: str="", keyword: str="", page: int=1, limit: int=50, refresh: bool=False):
+    from .studio_content import content
+    if not 1<=page<=100 or not 1<=limit<=100 or len(keyword)>128 or len(identity)>128:
+        raise HTTPException(422,"无效内容请求")
+    if operation in ("playlist","search","album-search") and platform=="all":
+        raise HTTPException(422,"缺少平台")
+    if operation in ("search","album-search","genre","scene") and not keyword.strip():
+        raise HTTPException(422,"缺少关键词")
+    try:
+        rows=content(operation,platform,identity,keyword.strip(),page,limit,refresh)
+        return Response(cat.dump(rows),media_type="application/json",headers={"Cache-Control":"no-cache"})
+    except (OSError,ValueError,KeyError,TypeError):
+        raise HTTPException(503,"内容暂不可用",headers={"Retry-After":"5"})
+
+
 @app.get("/admin",dependencies=[Depends(admin)])
 def editor():
     return FileResponse(files/"admin.html")

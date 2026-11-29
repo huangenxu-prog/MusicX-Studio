@@ -11,7 +11,7 @@ struct MusicCatalogSearchResponse: Sendable {
 struct MusicCatalogSearchEngine {
     private let provider: any MusicCatalogSearchProvider
 
-    init(provider: any MusicCatalogSearchProvider = MusicXLegacySupplierLibrary()) {
+    init(provider: any MusicCatalogSearchProvider = StudioCloudCatalogProvider()) {
         self.provider = provider
     }
 
@@ -84,6 +84,10 @@ struct MusicCatalogSearchEngine {
             albumOnly: albumOnly,
             useNativeNetEase: useNativeNetEase
         )
+    }
+
+    func categoryTracks(keyword: String, count: Int = 50) async throws -> [MusicSong] {
+        try await StudioContentAPI().request([MusicSong].self, operation: "genre", keyword: keyword, limit: count, refresh: true)
     }
 
     func searchPlaylists(keyword: String, count: Int = 10) async throws -> [MusicPlaylist] {

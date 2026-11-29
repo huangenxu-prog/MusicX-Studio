@@ -25,10 +25,7 @@ actor MXArtistArtworkCache {
         if let item = cache.object(forKey: url as NSURL) { return item }
         if let task = pending[url] { return await task.value }
         let task = Task.detached(priority: .utility) { () -> MXArtistPreparedArtwork? in
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 8
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
+            guard let data = await StudioArtworkRepository.shared.data(for: url),
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,

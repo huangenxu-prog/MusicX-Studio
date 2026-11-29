@@ -187,7 +187,7 @@ struct MXStudioRemoteCover: View {
     var kind: MXArtworkKind = .song
     var variant: Int = 0
     var body: some View {
-        AsyncImage(url: url) { phase in
+        StudioCachedImage(url: url) { phase in
             if let image = phase.image { image.resizable().scaledToFill() }
             else {
                 MXStudioPlaceholder(kind: symbol == "person.fill" ? .artist : symbol == "music.note.list" ? .playlist : kind,

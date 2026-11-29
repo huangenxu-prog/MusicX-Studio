@@ -35,42 +35,22 @@ struct MXStudioPlaylistCatalog {
         let key = "studio-playlists-four-v1|" + source.rawValue + "|" + (keywords + kuwoTags).joined(separator: "|")
         let saved: MusicCatalogStore.Snapshot<[MusicPlaylist]>? = await MusicCatalogStore.shared.snapshot(for: key)
         if let saved, !saved.needsRefresh, !force { return saved.value }
-        let native = NetEaseNativeAPIClient()
-        let qq = GDStudioMusicSearchService()
-        let domestic = DomesticPlaylistDiscoveryService()
-        let fresh: [MusicPlaylist]
-        if source == .kuwo {
-            fresh = (try? await domestic.studioKuwoPlaylists(tags: kuwoTags, count: 24)) ?? []
-        } else if keywords.isEmpty {
-            switch source {
-            case .netease: fresh = (try? await native.recommendedPlaylists(count: 24)) ?? []
-            case .qq: fresh = (try? await qq.recommendedPlaylists(count: 24)) ?? []
-            case .kugou: fresh = (try? await domestic.studioKugouPlaylists(keyword: nil, count: 24, forceRefresh: force)) ?? []
-            default: fresh = []
-            }
-        } else {
-            // Two queries per source, run independently; never let one platform's
-            // full result list consume another platform's quota.
-            let queries = Array(keywords.prefix(2))
-            let groups = await withTaskGroup(of: (Int, [MusicPlaylist]).self) { group in
-                for (index, keyword) in queries.enumerated() {
-                    group.addTask {
-                        let rows: [MusicPlaylist]
-                        switch source {
-                        case .netease: rows = (try? await NetEaseNativeAPIClient().searchPlaylists(keyword: keyword, count: 12)) ?? []
-                        case .qq: rows = (try? await GDStudioMusicSearchService().searchPlaylists(keyword: keyword, count: 12)) ?? []
-                        case .kugou: rows = (try? await DomesticPlaylistDiscoveryService().studioKugouPlaylists(keyword: keyword, count: 12, forceRefresh: force)) ?? []
-                        default: rows = []
-                        }
-                        return (index, rows)
-                    }
+        let queries = source == .kuwo ? Array(kuwoTags.prefix(2)) : Array(keywords.prefix(2))
+        let requested = queries.isEmpty ? [""] : queries
+        let groups = await withTaskGroup(of: (Int,[MusicPlaylist]).self) { group in
+            for (index, keyword) in requested.enumerated() {
+                group.addTask {
+                    let rows = (try? await StudioContentAPI().request([MusicPlaylist].self,
+                        operation: "playlists", platform: source.rawValue, keyword: keyword,
+                        limit: 24, refresh: true)) ?? []
+                    return (index,rows)
                 }
-                var ordered: [Int: [MusicPlaylist]] = [:]
-                for await (index, rows) in group { ordered[index] = rows }
-                return queries.indices.map { ordered[$0] ?? [] }
             }
-            fresh = Self.interleave(groups)
+            var ordered: [Int:[MusicPlaylist]] = [:]
+            for await (index,rows) in group { ordered[index] = rows }
+            return requested.indices.map { ordered[$0] ?? [] }
         }
+        let fresh = Self.interleave(groups)
         guard !Task.isCancelled else { return [] }
         let valid = fresh.filter { $0.source == source && !$0.sourceID.isEmpty && !$0.name.isEmpty }
         if valid.isEmpty { return saved?.value ?? [] }

@@ -5,6 +5,7 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
     let displayName = "Studio 服务端解析"
     let session: URLSession
 
+    private struct StudioPlaybackFailure: Decodable { let detail: String }
     private struct Reply: Decodable {
         let url: URL
         let track_id: String
@@ -52,7 +53,8 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
         try Task.checkCancellation()
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else {
-            throw MusicSourceError.invalidResponse("Studio 服务端 HTTP \(http.statusCode)")
+            let failure = try? JSONDecoder().decode(StudioPlaybackFailure.self, from: data)
+            throw MusicSourceError.noPlayableURL(source: song.source, details: failure?.detail ?? "Studio 服务端 HTTP \(http.statusCode)")
         }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         guard reply.track_id == song.sourceID, reply.resolved_source == song.source.rawValue,
@@ -67,7 +69,7 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
               host.range(of: "^[0-9.]+$", options: .regularExpression) == nil
         else { return nil }
         guard let actualQuality = reply.quality, MusicQuality(rawValue: actualQuality) != nil else { return nil }
-        return ResolvedMusicResource(url: reply.url, providerID: identifier, providerName: displayName)
+        return ResolvedMusicResource(url: reply.url, providerID: identifier, providerName: displayName, expiresIn: reply.expires_in)
     }
 }
 

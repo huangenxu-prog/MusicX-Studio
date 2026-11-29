@@ -10,9 +10,10 @@ struct StudioItem: Decodable, Identifiable {
     let tracks: [MusicSong]?
     let detailID: String?
     let source: MusicSource?
+    let sourceID: String?
     let song: MusicSong?
 
-    private enum CodingKeys: String, CodingKey { case id, kind, title, artist, artworkURL, tracks, detailID, source }
+    private enum CodingKeys: String, CodingKey { case id, kind, title, artist, artworkURL, tracks, detailID, source, sourceID }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -24,6 +25,7 @@ struct StudioItem: Decodable, Identifiable {
         tracks = try c.decodeIfPresent([MusicSong].self, forKey: .tracks)
         detailID = try c.decodeIfPresent(String.self, forKey: .detailID)
         source = (try? c.decodeIfPresent(String.self, forKey: .source)).flatMap(MusicSource.init(rawValue:))
+        sourceID = try c.decodeIfPresent(String.self, forKey: .sourceID)
         song = kind == "song" ? try MusicSong(from: decoder) : nil
     }
 }
@@ -58,10 +60,21 @@ struct StudioServer {
     }
 
     private func file(_ key: String) throws -> URL {
-        let dir = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                              appropriateFor: nil, create: true)
+        var dir = root.appendingPathComponent("StudioFeedCache", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
         let hash = SHA256.hash(data: Data((base.absoluteString + "|" + key).utf8))
-        return dir.appendingPathComponent("studio-" + hash.map { String(format: "%02x", $0) }.joined())
+        let name = "studio-" + hash.map { String(format: "%02x", $0) }.joined()
+        let target = dir.appendingPathComponent(name)
+        if !FileManager.default.fileExists(atPath: target.path),
+           let old = try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
+            try? FileManager.default.copyItem(at: old.appendingPathComponent(name), to: target)
+        }
+        return target
     }
 
     private func decode(_ data: Data) throws -> StudioFeed {
@@ -94,7 +107,23 @@ struct StudioServer {
         return value
     }
 
+    func cachedSongs(for item: StudioItem) -> [MusicSong]? {
+        if let tracks = item.tracks, !tracks.isEmpty { return tracks }
+        if let song = item.song { return [song] }
+        guard let cache = try? file("detail-" + item.id),
+              let data = try? Data(contentsOf: cache) else { return nil }
+        return try? JSONDecoder().decode([MusicSong].self, from: data)
+    }
+
     func songs(for item: StudioItem) async throws -> [MusicSong] {
+        if item.kind == "playlist", let source = item.source, let identity = item.sourceID {
+            let tracks = try await StudioContentAPI().request([MusicSong].self, operation: "playlist",
+                platform: source.rawValue, identity: identity, limit: 100, refresh: true)
+            if !tracks.isEmpty, let data = try? JSONEncoder().encode(tracks), let url = try? file("detail-" + item.id) {
+                try? data.write(to: url, options: .atomic)
+            }
+            return tracks
+        }
         if let tracks = item.tracks, !tracks.isEmpty { return tracks }
         if let song = item.song { return [song] }
         let cache = try file("detail-" + item.id)
@@ -158,8 +187,12 @@ struct StudioDestination {
         self.server = server
     }
 
+    func cachedSongs() -> [MusicSong]? {
+        if let tracks, !tracks.isEmpty || item == nil { return tracks }
+        return item.flatMap { server.cachedSongs(for: $0) }
+    }
     func load() async throws -> [MusicSong] {
-        if let tracks { return tracks }
+        if let tracks, item == nil || item?.kind != "playlist" { return tracks }
         guard let item else { return [] }
         return try await server.songs(for: item)
     }

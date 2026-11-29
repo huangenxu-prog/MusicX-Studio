@@ -355,10 +355,7 @@ struct MXReferencePlayer: View {
             if let larger = parts.url, larger != url { candidates.insert(larger, at: 0) }
         }
         for candidate in candidates {
-            var request = URLRequest(url: candidate)
-            request.timeoutInterval = 12
-            if let (data, response) = try? await URLSession.shared.data(for: request),
-               (response as? HTTPURLResponse)?.statusCode == 200,
+            if let data = await StudioArtworkRepository.shared.data(for: candidate),
                let image = UIImage(data: data), !Task.isCancelled {
                 cover = image
                 return
