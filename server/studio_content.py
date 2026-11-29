@@ -3,6 +3,7 @@ All requests have fixed upstream hosts and bounded, source-specific adapters.
 A collection is cached only after its complete membership has been obtained.
 """
 import json
+import os
 import re
 import threading
 import time
@@ -10,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
-from . import catalog as cat, providers as p
+from . import catalog as cat, providers as p, official_metadata as official
 
 PLATFORMS = ("wy", "tx", "kg", "kw")
 MAX_TRACKS = 10000
@@ -229,7 +230,35 @@ def collect_sources(fn,limit,platforms=PLATFORMS):
     if not successes: raise ValueError("all metadata providers failed")
     return merge(groups,limit)
 
+def official_enabled(operation,keyword):
+    # Only audited capabilities are switched. Daily and album search retain their original semantics.
+    return os.environ.get("STUDIO_OFFICIAL_METADATA")=="1" and (
+        operation in ("playlist","search","genre","scene","chart") or
+        (operation=="playlists" and bool(keyword)))
+
+def official_query(operation,platform,identity,keyword,page,limit):
+    if operation=="playlist":
+        if platform=="kg" and identity.isdecimal():identity="id_"+identity
+        return official.full_playlist(platform,identity)
+    if operation=="search":return official.search(platform,keyword,page,limit)
+    if operation=="playlists":
+        if platform!="all":return official.playlist_search(platform,keyword,limit)
+        return collect_sources(lambda s:official.playlist_search(s,keyword,limit),limit)
+    if operation=="genre":return collect_sources(lambda s:official.search(s,keyword,1,limit),limit)
+    if operation=="scene":
+        def one(s):
+            rows=official.playlist_search(s,keyword,6)
+            return official.full_playlist(s,rows[0]["sourceID"])[:limit] if rows else []
+        return collect_sources(one,limit)
+    if operation=="chart":
+        ids={"热歌榜":("3778678","26"),"新歌榜":("3779629","27"),"飙升榜":("19723756","62")}
+        wy,tx=ids.get(keyword,ids["热歌榜"])
+        return collect_sources(lambda s:official.chart_detail(s,wy if s=="wy" else tx,limit),limit,("wy","tx"))
+    raise ValueError("unsupported official operation")
+
 def query(operation,platform,identity,keyword,page,limit):
+    if official_enabled(operation,keyword):
+        return official_query(operation,platform,identity,keyword,page,limit)
     if operation=="playlist":return full_playlist(platform,identity)
     if operation=="search":return search(platform,keyword,page,limit,False)
     if operation=="album-search":return search(platform,keyword,page,limit,True)
@@ -263,6 +292,7 @@ def snapshot(key):
 
 def content(operation,platform,identity,keyword,page,limit,refresh=False):
     key=cat.dump([operation,platform,identity,keyword,page,limit])
+    if official_enabled(operation,keyword):key="official-v1:"+key
     old=snapshot(key); now=int(time.time())
     # Mutable data may refresh but last-good snapshots are never time-deleted.
     ttl=3600 if operation in ("playlist","scene","genre","chart","daily") else 300
