@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import struct
+import subprocess
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -53,3 +55,45 @@ expected_catalog |= {"studio_category_" + n + ".imageset" for n in "pop classic 
 assert installed == expected_catalog and len(installed) == 27
 assert {p.name for p in root.iterdir() if p.is_dir()} == expected_catalog | {"AppIcon.appiconset"}
 print("Installed all 27 verified HD replacements; original app icon retained.")
+
+# Xcode preserves each vector plus multiple scale-specific raster renditions.
+# These are fixed editorial covers, not scalable interface symbols. Render
+# each SVG once at its original intrinsic pixel dimensions, without JPEG/HEIF
+# loss, and keep its asset name. The signed-off source ZIPs remain untouched.
+renderer = shutil.which("rsvg-convert")
+assert renderer, "Install librsvg (brew install librsvg) before preparing artwork"
+rendered = 0
+for name in sorted(installed):
+    folder = root / name
+    manifest_path = folder / "Contents.json"
+    manifest = json.loads(manifest_path.read_text())
+    image = next(row for row in manifest["images"] if "filename" in row)
+    source = folder / image["filename"]
+    if source.suffix.lower() != ".svg":
+        continue
+    svg = ET.parse(source).getroot()
+    width, height = int(svg.attrib["width"]), int(svg.attrib["height"])
+    assert 1 <= width <= 4096 and 1 <= height <= 4096, name
+    output = source.with_suffix(".png")
+    assert not output.exists(), name
+    subprocess.run([renderer, "--format=png", "--width", str(width),
+                    "--height", str(height), "--output", str(output), str(source)],
+                   check=True)
+    with output.open("rb") as png:
+        header = png.read(24)
+    assert header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR", name
+    assert struct.unpack(">II", header[16:24]) == (width, height), name
+    image["filename"] = output.name
+    # A single universal raster, no vector-preservation or scale variants.
+    manifest.get("properties", {}).pop("preserves-vector-representation", None)
+    if not manifest.get("properties"):
+        manifest.pop("properties", None)
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    source.unlink()
+    assert {p.name for p in folder.iterdir()} == {"Contents.json", output.name}, name
+    rendered += 1
+    print(f"Rasterized {name}: {width}x{height}, {output.stat().st_size:,} bytes")
+assert rendered == 18, rendered
+assert not list(root.rglob("*.svg"))
+total = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
+print(f"Prepared {len(installed)} single-raster HD covers; catalog source bytes: {total:,}")

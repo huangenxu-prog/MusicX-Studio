@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare resources and generate Xcode project
         run: |
-          brew install xcodegen
+          brew install xcodegen librsvg
           python3 scripts/install_editorial_artwork.py
           xcodegen generate
       - name: Exercise favorites and recent-play queues on iPhone simulator

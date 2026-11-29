@@ -46,8 +46,8 @@ jobs:
             tests/main.swift -o /tmp/test-library-queue
           /tmp/test-library-queue
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen and lossless SVG renderer
+        run: brew install xcodegen librsvg
 
       - name: Install approved Studio 2.0 artwork
         run: |
@@ -121,6 +121,27 @@ jobs:
           cd build/ipa
           /usr/bin/zip -qry MusicX-unsigned.ipa Payload
           test -s MusicX-unsigned.ipa
+
+      - name: Audit IPA and compiled artwork size
+        run: |
+          python3 - <<'PYCODE'
+          import zipfile
+          from pathlib import Path
+          ipa = Path("build/ipa/MusicX-unsigned.ipa")
+          with zipfile.ZipFile(ipa) as z:
+              entries = sorted(z.infolist(), key=lambda x: x.compress_size, reverse=True)
+              assets = [x for x in entries if x.filename.endswith("/Assets.car")]
+              assert len(assets) == 1, assets
+              assert not any(x.filename.endswith(".zip") for x in entries), "Unexpected bundled ZIP"
+              print(f"IPA bytes: {ipa.stat().st_size:,}")
+              print(f"Assets.car compressed: {assets[0].compress_size:,}; uncompressed: {assets[0].file_size:,}")
+              for x in entries[:12]:
+                  print(f"{x.compress_size:>12,} compressed / {x.file_size:>12,} raw  {x.filename}")
+          PYCODE
+          car=build/MusicX.xcarchive/Products/Applications/MusicX.app/Assets.car
+          if xcrun --find assetutil >/dev/null 2>&1; then
+            xcrun assetutil --info "$car" > "$RUNNER_TEMP/musicx-assets.json" || true
+          fi
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
