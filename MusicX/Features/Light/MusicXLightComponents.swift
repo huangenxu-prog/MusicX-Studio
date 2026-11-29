@@ -246,7 +246,7 @@ struct MXStudioHomeChrome: View {
     private var selectedColor: Color { .blue }
     private var symbol: String {
         switch selectedTab {
-        case "歌单": "music.note"
+        case "发现": "safari"
         case "音乐库": "music.note.list"
         default: "house.fill"
         }
@@ -272,7 +272,7 @@ struct MXStudioHomeChrome: View {
                     HStack(spacing: 12) {
                         HStack(spacing: 0) {
                             tab("首页", symbol: "house.fill")
-                            tab("歌单", symbol: "music.note")
+                            tab("发现", symbol: "safari")
                             tab("音乐库", symbol: "music.note.list")
                         }.padding(3).frame(maxWidth: .infinity).frame(height: 56)
                             .glassEffect(.regular.interactive(), in: .capsule)
