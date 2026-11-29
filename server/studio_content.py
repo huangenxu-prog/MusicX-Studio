@@ -296,7 +296,7 @@ def snapshot(key):
 
 def content(operation,platform,identity,keyword,page,limit,refresh=False):
     key=cat.dump([operation,platform,identity,keyword,page,limit])
-    if official_enabled(operation,keyword):key="official-v1:"+key
+    if official_enabled(operation,keyword):key="official-v2:"+key
     if operation=="album-search" and os.environ.get("STUDIO_ALBUM_CATALOG")=="1":key="album-v1:"+key
     old=snapshot(key); now=int(time.time())
     # Mutable data may refresh but last-good snapshots are never time-deleted.
