@@ -36,6 +36,17 @@ enum MusicQuality: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// Automatic quality ceiling: never invent an advertised high-quality tier.
+    func automaticCandidates(advertised: Set<String>) -> [MusicQuality] {
+        let tiers: [MusicQuality]
+        switch self {
+        case .hires, .lossless: tiers = [.lossless, .high]
+        case .high: tiers = [.high]
+        case .standard: tiers = []
+        }
+        return tiers.filter { advertised.contains($0.rawValue) } + [.standard]
+    }
+
     var neteaseLevel: String {
         switch self {
         case .standard: "standard"
@@ -123,6 +134,10 @@ struct MusicXBackup: Codable {
     let importedPlaylists: [ImportedPlaylistSnapshot]
 }
 
+/// Keep only the availability marker; sizes and format-specific hashes are not
+/// needed by the player. Unknown nested fields are safely ignored by Codable.
+struct MusicQualityMarker: Codable, Hashable, Sendable {}
+
 /// IDs are source-specific. Never pass a QQ mid to a NetEase resolver.
 struct MusicSong: Identifiable, Codable, Hashable, Sendable {
     var id: String { "\(source.rawValue):\(sourceID)" }
@@ -142,6 +157,9 @@ struct MusicSong: Identifiable, Codable, Hashable, Sendable {
     var songId: Int? = nil
     var strMediaMid: String? = nil
     var albumMid: String? = nil
+    var qualitys: [String: MusicQualityMarker]? = nil
+
+    var advertisedQualities: Set<String> { Set(qualitys?.keys.map { $0 } ?? []) }
 }
 
 enum MusicSourceError: LocalizedError {
