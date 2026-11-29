@@ -461,3 +461,34 @@ class OfficialMetadataGatewayTest(unittest.TestCase):
             with patch.dict(os.environ,STUDIO_OFFICIAL_METADATA="1"),patch("server.studio_content.query",return_value=[song("wy","2")]) as f:
                 self.assertEqual(content("search","wy","","test",1,10)[0]["sourceID"],"2")
                 f.assert_called_once()
+
+
+class OfficialMediaTest(unittest.TestCase):
+    def test_track_identity_and_duration(self):
+        from .official_media import track
+        from fastapi import HTTPException
+        item=track("tx","mid","Track","Artist","Album","123","album",42,"media","",195)
+        self.assertEqual(item["interval"],"03:15")
+        self.assertEqual(item["meta"]["songId"],42)
+        self.assertEqual(item["meta"]["strMediaMid"],"media")
+        with self.assertRaises(HTTPException):
+            track("wy","../bad","Track","","","","",0,"","",0)
+
+    def test_media_normalization_and_cache(self):
+        from .official_media import media_result,track,CACHE
+        from fastapi import HTTPException
+        info=track("kw","123","Track","Artist","","","",0,"","",0)
+        CACHE.clear()
+        try:
+            with patch("server.official_metadata.request",return_value={"url":"https://example.com/cover.png"}) as f:
+                self.assertEqual(media_result("artwork","kw",info),{"url":"https://example.com/cover.png"})
+                media_result("artwork","kw",info)
+                f.assert_called_once()
+            with patch("server.official_metadata.request",return_value={"info":{"lyric":"[00:01.00]Fixture","tlyric":None}}):
+                self.assertEqual(media_result("lyrics","kw",info)["lyric"],"[00:01.00]Fixture")
+            CACHE.clear()
+            with patch("server.official_metadata.request",return_value={"url":"file:///etc/passwd"}):
+                with self.assertRaises(HTTPException):media_result("artwork","kw",info)
+            self.assertFalse(CACHE)
+        finally:
+            CACHE.clear()
