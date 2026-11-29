@@ -26,13 +26,13 @@ struct MXReferencePlayer: View {
     let onSeek: (Double) -> Void
     let onRepeat: () -> Void
     let onShuffle: () -> Void
-    let onOrder: (PlaybackOrder) -> Void
     let onFavorite: () -> Void
     let onQueuePlay: (Int) -> Void
     let onRemoveQueue: (Int) -> Void
     let onClearQueue: () -> Void
     let onMoveQueue: (IndexSet, Int) -> Void
-    let onSleepTimer: () -> Void
+    @Binding var sleepTimerDeadline: Double
+    @Binding var sleepTimerPresented: Bool
 
     @State private var isScrubbing = false
     @State private var scrubPosition: Double = 0
@@ -101,7 +101,7 @@ struct MXReferencePlayer: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .task(id: song?.artworkURL) { await fetchCover() }
+        .task(id: (song?.song?.id ?? String(song?.id ?? 0)) + "|" + (song?.artworkURL?.absoluteString ?? "")) { await fetchCover() }
         .onChange(of: song?.id) { _, _ in isScrubbing = false }
         .confirmationDialog("清空待播队列？", isPresented: $showingClearQueueConfirmation,
                             titleVisibility: .visible) {
@@ -118,6 +118,17 @@ struct MXReferencePlayer: View {
                 }
             }
         )
+        .overlay {
+            if sleepTimerPresented {
+                ZStack {
+                    Color.black.opacity(0.32).ignoresSafeArea()
+                        .onTapGesture { sleepTimerPresented = false }
+                    MXLightSleepTimer(deadline: $sleepTimerDeadline, onClose: { sleepTimerPresented = false })
+                        .padding(.horizontal, 40)
+                }
+                .transition(.opacity)
+            }
+        }
     }
 
     private var background: some View {
@@ -160,17 +171,16 @@ struct MXReferencePlayer: View {
                 }
             }
             Spacer(minLength: 2)
-            Menu {
-                Button(isFavorite ? "取消收藏" : "收藏歌曲", systemImage: isFavorite ? "heart.slash" : "heart", action: onFavorite)
-                    .disabled(song == nil)
-                Button("睡眠定时", systemImage: "moon.zzz", action: onSleepTimer)
-                Button(action: onRepeat) {
-                    Label(repeatLabel, systemImage: PlaybackOrder(stored: repeatMode).symbol)
-                }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white).frame(width: 44, height: 44)
-            }.accessibilityLabel("更多")
+            Button(action: onFavorite) {
+                Image(systemName: isFavorite ? "heart.fill" : "heart")
+                    .font(.system(size: 25, weight: .medium))
+                    .foregroundStyle(isFavorite ? Color.red : Color.white)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .disabled(song == nil)
+                .accessibilityLabel(isFavorite ? "取消收藏" : "收藏歌曲")
+                .accessibilityAddTraits(isFavorite ? .isSelected : [])
         }.padding(.vertical, 7)
     }
 
@@ -226,13 +236,43 @@ struct MXReferencePlayer: View {
     }
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: 0) {
+            footerOrderButton(icon: "shuffle", label: "随机播放", active: shuffle, action: onShuffle)
             modeButton("lyrics", label: "歌词", icon: "quote.bubble")
-            Spacer()
-            MXLightAirPlayPicker().frame(width: 44, height: 44).accessibilityLabel("隔空播放")
-            Spacer()
+                .frame(maxWidth: .infinity)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let seconds = max(0, Int(ceil(sleepTimerDeadline - context.date.timeIntervalSince1970)))
+                let active = seconds > 0
+                Button { sleepTimerPresented = true } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: active ? "moon.zzz.fill" : "moon.zzz")
+                            .font(.system(size: 23, weight: .medium))
+                            .frame(height: 30)
+                        Text(active ? time(Double(seconds)) : " ")
+                            .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                            .opacity(active ? 1 : 0)
+                    }.foregroundStyle(active ? Color.white : muted)
+                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(active ? "睡眠定时，剩余 " + time(Double(seconds)) : "睡眠定时")
+            }.frame(maxWidth: .infinity)
             modeButton("queue", label: "播放队列", icon: "list.bullet")
-        }.padding(.horizontal, 28)
+                .frame(maxWidth: .infinity)
+            footerOrderButton(icon: repeatMode == 2 ? "repeat.1" : "repeat",
+                              label: repeatMode == 2 ? "单曲循环" : "列表循环",
+                              active: repeatMode == 1 || repeatMode == 2, action: onRepeat)
+        }.frame(height: 52)
+    }
+
+    private func footerOrderButton(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 23, weight: .medium))
+                .foregroundStyle(active ? Color.white : muted)
+                .frame(maxWidth: .infinity).frame(height: 44)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func modeButton(_ value: String, label: String, icon: String) -> some View {
@@ -279,10 +319,6 @@ struct MXReferencePlayer: View {
 
     private var queueContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                queueModeButton(shuffle ? "随机开启" : "随机", icon: "shuffle", active: shuffle, action: onShuffle)
-                queueModeButton(repeatLabel, icon: PlaybackOrder(stored: repeatMode).symbol, active: repeatMode != 0, action: onRepeat)
-            }
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("继续播放").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
@@ -302,7 +338,7 @@ struct MXReferencePlayer: View {
                         HStack(spacing: 8) {
                             Button { onQueuePlay(track.id) } label: {
                                 HStack(spacing: 10) {
-                                    MXStudioRemoteCover(url: track.artworkURL)
+                                    MXStudioRemoteCover(url: track.artworkURL, song: track.song)
                                         .frame(width: 44, height: 44).clipped()
                                         .clipShape(RoundedRectangle(cornerRadius: 5))
                                     VStack(alignment: .leading, spacing: 3) {
@@ -344,6 +380,11 @@ struct MXReferencePlayer: View {
 
     @MainActor private func fetchCover() async {
         cover = nil
+        if let music = song?.song {
+            if let data = await StudioArtworkRepository.shared.data(for: music, priority: true),
+               !Task.isCancelled, let image = UIImage(data: data) { cover = image }
+            return
+        }
         guard let url = song?.artworkURL, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         // Only request a larger size on the known NetEase image CDN when a
         // size parameter is already present. Keep the unmodified URL fallback.

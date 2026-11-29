@@ -33,13 +33,13 @@ struct MXReferenceDetail: View {
     static func usesImmersive(_ route: MusicDiscoveryRoute) -> Bool {
         switch route {
         case .daily, .featuredPick, .chart, .playlist, .playlistByID: return true
-        case .musicCategory(_, let subtitle, let artwork, _): return subtitle != "歌手" && !artwork.isEmpty
-        case .studio(let dest): return dest.kind != "artist" && dest.kind != "album"
+        case .musicCategory(_, let subtitle, let artwork, _): return subtitle == "歌手" || !artwork.isEmpty
+        case .studio(let dest): return dest.kind != "album"
         default: return false
         }
     }
 
-    private var isImmersive: Bool { Self.usesImmersive(route) || (isArtist && artistShortSide >= 1000 && artistImage != nil) }
+    private var isImmersive: Bool { Self.usesImmersive(route) }
 
     private var isArtist: Bool {
         if case .studio(let dest) = route { return dest.kind == "artist" }
@@ -367,7 +367,7 @@ struct MXReferenceDetail: View {
             HStack(spacing: 12) {
                 Button { onPlay(song, tracks) } label: {
                     HStack(spacing: 12) {
-                        MXStudioRemoteCover(url: song.artworkURL)
+                        MXStudioRemoteCover(url: song.artworkURL, song: song)
                             .frame(width: 48, height: 48).clipped()
                             .clipShape(RoundedRectangle(cornerRadius: 5))
                         VStack(alignment: .leading, spacing: 3) {
@@ -580,6 +580,9 @@ struct MXReferenceDetail: View {
                 if let artistImage {
                     Image(uiImage: artistImage).resizable().interpolation(.high).scaledToFill()
                         .frame(width: width, height: width * 1.08).clipped()
+                } else {
+                    MXStudioPlaceholder(kind: .artist)
+                        .frame(width: width, height: width * 1.08).clipped()
                 }
                 LinearGradient(stops: [
                     .init(color: .clear, location: 0),
@@ -685,7 +688,6 @@ struct MXReferenceDetail: View {
     }
 
     @MainActor private func loadArtistArtwork() async {
-        let started = ContinuousClock.now
         var best: MXArtistPreparedArtwork?
         var tried = Set<URL>()
         func tryImage(_ url: URL) async {
@@ -715,19 +717,14 @@ struct MXReferenceDetail: View {
             }
             if (best?.shortSide ?? 0) < 1000 { await tryImage(url) }
         }
-        // Never replace the entire artist header during the native push.
-        let earliest = started.advanced(by: .milliseconds(500))
-        if ContinuousClock.now < earliest { try? await ContinuousClock().sleep(until: earliest) }
         guard !Task.isCancelled, let best else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             artistImage = best.image
             artistShortSide = best.shortSide
-            if best.shortSide >= 1000 {
-                immersiveColor = Color(red: best.rgb.0, green: best.rgb.1, blue: best.rgb.2)
-            }
-            onArtistImmersion(best.shortSide >= 1000)
+            immersiveColor = Color(red: best.rgb.0, green: best.rgb.1, blue: best.rgb.2)
+            onArtistImmersion(true)
         }
     }
 
@@ -848,7 +845,7 @@ struct MXReferenceDetail: View {
                         track: MXLightTrack(
                             id: stableID(song), title: song.title, artist: song.artist,
                             album: song.album ?? "", artworkURL: song.artworkURL,
-                            duration: song.duration, source: song.source
+                            duration: song.duration, source: song.source, song: song
                         ),
                         index: index,
                         onPlay: { onPlay(song, tracks) },

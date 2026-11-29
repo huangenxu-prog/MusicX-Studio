@@ -369,11 +369,7 @@ struct ContentView: View {
             .sheet(isPresented: $isLightPlaylistImportPresented) {
                 lightPlaylistImportSheet
             }
-            .sheet(isPresented: $isLightSleepTimerPresented) {
-                MXLightSleepTimer(deadline: $sleepTimerDeadline)
-                    .presentationDetents([.height(430)])
-                    .presentationDragIndicator(.hidden)
-            }
+
 
     }
 
@@ -673,7 +669,7 @@ struct ContentView: View {
         MXLightTrack(id: track.id, title: track.title, artist: track.artist,
                      album: track.album, artworkURL: track.onlineSong?.artworkURL,
                      duration: track.onlineSong?.duration,
-                     source: track.onlineSong?.source)
+                     source: track.onlineSong?.source, song: track.onlineSong)
     }
 
     private func lightPlaylist(_ item: MusicPlaylist) -> MXLightCollection {
@@ -785,6 +781,7 @@ struct ContentView: View {
         case .search:
             MXLightSearch(
                 searchText: $searchText, songs: lightSearchSongs.map(lightSong),
+                hotSearch: studioFeed?.hotSearch ?? [],
                 playlists: lightSearchPlaylistResults.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
                 isLoading: isSearching, onScene: openStudioCover,
@@ -837,6 +834,8 @@ struct ContentView: View {
                     }
                 },
                 onPlaylist: openLightPlaylist,
+                onRename: renameImportedPlaylist,
+                onDelete: deleteImportedPlaylist,
                 onImport: { isLightPlaylistImportPresented = true },
                 onBackup: exportMusicBackup,
                 onRestore: { isBackupImportPresented = true })
@@ -898,14 +897,19 @@ struct ContentView: View {
                     }
                 }
             ),
-            onClose: { isPlayerPresented = false },
+            onClose: { isLightSleepTimerPresented = false; isPlayerPresented = false },
             onPlayPause: { toggleCurrentPlayback() },
             onNext: { stepSong(by: 1) },
             onPrevious: { stepSong(by: -1) },
             onSeek: { playerStore.seek(to: $0) },
-            onRepeat: { setPlaybackOrder(playbackOrder.next) },
+            onRepeat: {
+                switch playbackOrder {
+                case .listLoop: setPlaybackOrder(.singleLoop)
+                case .singleLoop: setPlaybackOrder(.sequential)
+                default: setPlaybackOrder(.listLoop)
+                }
+            },
             onShuffle: { setPlaybackOrder(isShuffleEnabled ? .sequential : .shuffle) },
-            onOrder: setPlaybackOrder,
             onFavorite: { if let song = currentSong { toggleFavorite(song) } },
             onQueuePlay: { id in
                 if let song = playbackQueue.first(where: { $0.id == id }) { selectManually(song) }
@@ -915,13 +919,26 @@ struct ContentView: View {
             },
             onClearQueue: clearQueue,
             onMoveQueue: moveLightQueue,
-            onSleepTimer: { isLightSleepTimerPresented = true }
+            sleepTimerDeadline: $sleepTimerDeadline,
+            sleepTimerPresented: $isLightSleepTimerPresented
         )
     }
 
     // The timer is owned by the common player state, not the presented
     // player view. It survives closing the player and persists the deadline.
     // The active-scene recheck handles timers deferred by iOS suspension.
+    @MainActor private func pauseForSleepTimer() {
+        if isResolvingSong {
+            playbackTask?.cancel()
+            playbackPrefetchTask?.cancel()
+            playbackRequestID = UUID()
+            isResolvingSong = false
+            restoredPosition = 0
+        }
+        playerStore.pause()
+        sleepTimerDeadline = 0
+    }
+
     @MainActor private func scheduleSleepTimer() {
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
@@ -929,8 +946,7 @@ struct ContentView: View {
         guard deadline > 0 else { return }
         let secondsLeft = deadline - Date().timeIntervalSince1970
         if secondsLeft <= 0 {
-            playerStore.pause()
-            sleepTimerDeadline = 0
+            pauseForSleepTimer()
             return
         }
         sleepTimerTask = Task { @MainActor in
@@ -942,8 +958,7 @@ struct ContentView: View {
             guard !Task.isCancelled,
                   sleepTimerDeadline == deadline,
                   Date().timeIntervalSince1970 >= deadline else { return }
-            playerStore.pause()
-            sleepTimerDeadline = 0
+            pauseForSleepTimer()
         }
     }
 
@@ -960,9 +975,29 @@ struct ContentView: View {
         }
     }
 
-    private func saveLightImport() {
-        guard let preview = lightPlaylistPreview else { return }
+    private func persistImportedPlaylists(_ rows: [ImportedPlaylistSnapshot]) {
+        guard let data = try? JSONEncoder().encode(rows),
+              let json = String(data: data, encoding: .utf8) else { return }
+        importedPlaylistsJSON = json
+    }
+
+    private func renameImportedPlaylist(_ id: String, _ name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
         var rows = lightImportedPlaylists
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+        rows[index].customName = clean
+        persistImportedPlaylists(rows)
+    }
+
+    private func deleteImportedPlaylist(_ id: String) {
+        persistImportedPlaylists(lightImportedPlaylists.filter { $0.id != id })
+    }
+
+    private func saveLightImport() {
+        guard var preview = lightPlaylistPreview else { return }
+        var rows = lightImportedPlaylists
+        preview.customName = rows.first(where: { $0.id == preview.id })?.customName
         rows.removeAll { $0.id == preview.id }
         rows.append(preview)
         guard let data = try? JSONEncoder().encode(rows),
@@ -3524,39 +3559,15 @@ struct SongArtworkView: View {
     let song: MusicSong
     let tint: Color
     let size: CGFloat
-    @State private var resolvedURL: URL?
 
     var body: some View {
-        Group {
-            if let url = resolvedURL ?? song.artworkURL {
-                StudioCachedImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        fallback
-                    }
-                }
-            } else {
-                fallback
-            }
+        StudioCachedImage(url: song.artworkURL, song: song) { phase in
+            if let image = phase.image { image.resizable().scaledToFill() }
+            else { MusicArtworkPlaceholder(seed: song.id, tint: tint) }
         }
         .frame(width: size, height: size)
+        .clipped()
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .task(id: song.id) {
-            // Prefer the provider-normalized artwork URL when an image ID exists;
-            // retain the original NetEase picUrl as a fallback if metadata lookup fails.
-            guard song.pictureID?.isEmpty == false else {
-                resolvedURL = song.artworkURL
-                return
-            }
-            if let metadataURL = try? await GDStudioMetadataService().artworkURL(for: song, size: size <= 72 ? 200 : 500) {
-                resolvedURL = metadataURL
-            }
-        }
-    }
-
-    private var fallback: some View {
-        MusicArtworkPlaceholder(seed: song.id, tint: tint)
     }
 }
 

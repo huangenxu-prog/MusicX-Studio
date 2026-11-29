@@ -321,23 +321,16 @@ final class PlayerStore: ObservableObject {
         let requestID = artworkRequestID
         if artworkURL != nil || artworkSong != nil {
             artworkTask = Task { [weak self] in
-                var candidateURLs: [URL] = []
-                if let artworkURL { candidateURLs.append(artworkURL) }
-                if let artworkSong,
-                   let metadataURL = try? await GDStudioMetadataService().artworkURL(for: artworkSong),
-                   !candidateURLs.contains(metadataURL) {
-                    candidateURLs.append(metadataURL)
-                }
-                for candidateURL in candidateURLs {
-                    guard !Task.isCancelled else { return }
-                    if let data = await StudioArtworkRepository.shared.data(for: candidateURL),
-                       let image = UIImage(data: data) {
-                        guard !Task.isCancelled, let self, self.artworkRequestID == requestID else { return }
-                        self.artworkImage = image
-                        self.updateNowPlayingInfo()
-                        return
-                    }
-                }
+                let data: Data?
+                if let artworkSong {
+                    data = await StudioArtworkRepository.shared.data(for: artworkSong, priority: true)
+                } else if let artworkURL {
+                    data = await StudioArtworkRepository.shared.data(for: artworkURL)
+                } else { data = nil }
+                guard !Task.isCancelled, let self, self.artworkRequestID == requestID,
+                      let data, let image = UIImage(data: data) else { return }
+                self.artworkImage = image
+                self.updateNowPlayingInfo()
             }
         }
         MPRemoteCommandCenter.shared().nextTrackCommand.isEnabled = true

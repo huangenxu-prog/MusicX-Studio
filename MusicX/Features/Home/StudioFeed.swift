@@ -43,6 +43,7 @@ struct StudioFeed: Decodable {
     let intentionallyEmpty: Bool?
     let revision: Int
     let sections: [StudioSection]
+    let hotSearch: [String]?
 }
 
 struct StudioServer {

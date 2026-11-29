@@ -28,6 +28,7 @@ struct MXLightTrack: Identifiable {
     let artworkURL: URL?
     var duration: TimeInterval? = nil
     var source: MusicSource? = nil
+    var song: MusicSong? = nil
 }
 
 struct MXLightCollection: Identifiable {
@@ -44,9 +45,10 @@ struct MXLightArtwork: View {
     var size: CGFloat = 54
     var variant: Int = 0
     var kind: MXArtworkKind = .song
+    var song: MusicSong? = nil
 
     var body: some View {
-        MXStudioRemoteCover(url: url, kind: kind, variant: variant)
+        MXStudioRemoteCover(url: url, kind: kind, variant: variant, song: song)
             .frame(width: size, height: size)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: max(7, size * 0.105), style: .continuous))
@@ -101,7 +103,7 @@ struct MXLightTrackRow: View {
         HStack(spacing: 12) {
             Button(action: onPlay) {
                 HStack(spacing: 12) {
-                    MXLightArtwork(url: track.artworkURL, size: 48, variant: index)
+                    MXLightArtwork(url: track.artworkURL, size: 48, variant: index, song: track.song)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(track.title)
                             .font(.system(size: 15, weight: .semibold))
@@ -219,7 +221,7 @@ struct MXStudioHomeSongs: View {
                 ForEach(songs.prefix(24)) { track in
                     Button { onSong(track.id) } label: {
                         MXStudioEditorialTile(title: track.title, subtitle: track.artist, width: width) {
-                            MXStudioRemoteCover(url: track.artworkURL)
+                            MXStudioRemoteCover(url: track.artworkURL, song: track.song)
                         }
                     }.buttonStyle(.plain)
                 }
@@ -287,7 +289,7 @@ struct MXStudioHomeChrome: View {
         HStack(spacing: 6) {
             Button(action: onPlayer) {
                 HStack(spacing: 8) {
-                    MXLightArtwork(url: now.artworkURL, size: compact ? 38 : 46)
+                    MXLightArtwork(url: now.artworkURL, size: compact ? 38 : 46, song: now.song)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(now.title).font(.system(size: compact ? 13 : 15, weight: .semibold)).lineLimit(1)
                         Text(now.artist).font(.system(size: compact ? 11 : 13)).foregroundStyle(muted).lineLimit(1)
@@ -338,6 +340,7 @@ struct MXStudioHomeChrome: View {
 struct MXLightSearch: View {
     @Binding var searchText: String
     let songs: [MXLightTrack]
+    let hotSearch: [String]
     let playlists: [MXLightCollection]
     let currentTrackID: Int?
     let isPlaying: Bool
@@ -421,9 +424,11 @@ struct MXLightSearch: View {
                 .background(Color(uiColor: .systemGray6), in: Capsule())
 
                 if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    MXLightSectionTitle(title: "热门搜索", studioPalette: true)
-                        .padding(.top, 29)
-                    ForEach(["周杰伦", "陈奕迅", "晴天", "夜曲", "后来"], id: \.self) { term in
+                    if !hotSearch.isEmpty {
+                        MXLightSectionTitle(title: "热门搜索", studioPalette: true)
+                            .padding(.top, 29)
+                    }
+                    ForEach(Array(hotSearch.prefix(5)), id: \.self) { term in
                         Button {
                             saveHistory(term)
                             searchText = term
@@ -532,7 +537,7 @@ struct MXLightSearch: View {
                                 onAlbum(track.album, track.artist)
                             }, sourceID: "search-album-" + String(track.id)) {
                                 HStack(spacing: 12) {
-                                    MXLightArtwork(url: track.artworkURL, size: 48, variant: i+3, kind: .album)
+                                    MXLightArtwork(url: track.artworkURL, size: 48, variant: i+3, kind: .album, song: track.song)
                                         .studioZoomCover(radius: 7)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(track.album).font(.system(size: 15, weight: .semibold))
@@ -692,9 +697,15 @@ struct MXLightLibrary: View {
     let onSong: (Int, String) -> Void
     let onFavorite: (Int) -> Void
     let onPlaylist: (String) -> Void
+    let onRename: (String, String) -> Void
+    let onDelete: (String) -> Void
     let onImport: () -> Void
     let onBackup: () -> Void
     let onRestore: () -> Void
+    @State private var editingPlaylist: MXLightCollection?
+    @State private var renameText = ""
+    @State private var showRename = false
+    @State private var showDelete = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -781,6 +792,17 @@ struct MXLightLibrary: View {
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }.buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button("重命名", systemImage: "pencil") {
+                                            editingPlaylist = item
+                                            renameText = item.name
+                                            showRename = true
+                                        }
+                                        Button("删除歌单", systemImage: "trash", role: .destructive) {
+                                            editingPlaylist = item
+                                            showDelete = true
+                                        }
+                                    }
                             }
                         }
                     }
@@ -807,6 +829,19 @@ struct MXLightLibrary: View {
             .padding(.bottom, 30)
         }
         .background(Color.white)
+        .alert("重命名歌单", isPresented: $showRename) {
+            TextField("歌单名称", text: $renameText)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                if let item = editingPlaylist { onRename(item.id, renameText) }
+            }.disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .confirmationDialog("删除歌单？", isPresented: $showDelete, titleVisibility: .visible) {
+            Button("删除歌单", role: .destructive) {
+                if let item = editingPlaylist { onDelete(item.id) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { Text("仅删除本地导入的歌单，不影响原平台和已收藏歌曲。") }
     }
 
     private func shortcut(_ title: String, icon: String, count: Int, value: String) -> some View {
@@ -849,7 +884,7 @@ struct MXLightMiniPlayer: View {
         ZStack(alignment: .trailing) {
             Button(action: onPlayer) {
                 HStack(spacing: 10) {
-                    MXLightArtwork(url: now.artworkURL, size: 42)
+                    MXLightArtwork(url: now.artworkURL, size: 42, song: now.song)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(now.title)
                             .font(.system(size: 13, weight: .semibold))
