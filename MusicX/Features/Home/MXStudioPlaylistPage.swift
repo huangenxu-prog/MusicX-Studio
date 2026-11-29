@@ -190,9 +190,9 @@ struct MXStudioPlaylistPage: View {
 
     private var featuredCard: some View {
         let theme = selected.feature
-        return Button {
+        return MXStudioZoomButton(coverAspect: 16.0 / 9.0, action: {
             onOpenTheme(theme.title, theme.asset, theme.keyword)
-        } label: {
+        }) {
             VStack(alignment: .leading, spacing: 0) {
                 GeometryReader { proxy in
                     HomeArtwork(name: theme.asset)
@@ -222,12 +222,12 @@ struct MXStudioPlaylistPage: View {
     }
 
     private func playlistCard(_ entry: Entry) -> some View {
-        Button {
+        MXStudioZoomButton(coverAspect: 1, action: {
             switch entry {
             case .studio(let item): onOpenStudio(item)
             case .platform(let playlist): onOpenPlaylist(playlist)
             }
-        } label: {
+        }) {
             VStack(alignment: .leading, spacing: 5) {
                 GeometryReader { proxy in
                     MXStudioRemoteCover(url: entry.artwork, symbol: "music.note.list")

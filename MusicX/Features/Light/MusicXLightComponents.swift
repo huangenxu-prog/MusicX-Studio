@@ -251,7 +251,7 @@ struct MXStudioHomeHero: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: MXStudioEditorialMetrics.spacing) {
                     ForEach(MXStudioFeatured.allCases) { item in
-                        Button { onOpen(item) } label: {
+                        MXStudioZoomButton(action: { onOpen(item) }) {
                             let width = MXStudioEditorialMetrics.heroWidth
                             ZStack(alignment: .bottomLeading) {
                                 HomeArtwork(name: item.asset)
@@ -514,7 +514,7 @@ struct MXLightSearch: View {
                                         GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         ForEach(Array(["华语流行","经典老歌","轻音乐","纯音乐","摇滚","欧美音乐"].enumerated()),
                                 id: \.element) { i, item in
-                            Button { onScene(item) } label: {
+                            MXStudioZoomButton(action: { onScene(item) }) {
                                 VStack(alignment: .leading, spacing: 12) {
                                     Image(systemName: ["music.note","opticaldisc","leaf","pianokeys",
                                                        "guitars","headphones"][i])
@@ -594,10 +594,10 @@ struct MXLightSearch: View {
                     if !albums.isEmpty {
                         MXLightSectionTitle(title: "专辑", studioPalette: true).padding(.top, 27)
                         ForEach(Array(albums.prefix(5).enumerated()), id: \.element.id) { i, track in
-                            Button {
+                            MXStudioZoomButton(thumbnailSide: 48, action: {
                                 saveHistory(searchText)
                                 onAlbum(track.album, track.artist)
-                            } label: {
+                            }) {
                                 HStack(spacing: 12) {
                                     MXLightArtwork(url: track.artworkURL, size: 48, variant: i+3)
                                     VStack(alignment: .leading, spacing: 4) {
@@ -614,10 +614,10 @@ struct MXLightSearch: View {
                     if !visiblePlaylists.isEmpty {
                         MXLightSectionTitle(title: "歌单", studioPalette: true).padding(.top, 27)
                         ForEach(Array(visiblePlaylists.prefix(5).enumerated()), id: \.element.id) { i, item in
-                            Button {
+                            MXStudioZoomButton(thumbnailSide: 48, action: {
                                 saveHistory(searchText)
                                 onPlaylist(item.id)
-                            } label: {
+                            }) {
                                 HStack(spacing: 12) {
                                     MXLightArtwork(url: item.artworkURL, size: 48, variant: i)
                                     VStack(alignment: .leading, spacing: 4) {
@@ -821,7 +821,7 @@ struct MXLightLibrary: View {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
                                             GridItem(.flexible(), spacing: 14)], spacing: 16) {
                             ForEach(Array(playlists.enumerated()), id: \.element.id) { index, item in
-                                Button { onPlaylist(item.id) } label: {
+                                MXStudioZoomButton(coverAspect: 1, action: { onPlaylist(item.id) }) {
                                     VStack(alignment: .leading, spacing: 7) {
                                         GeometryReader { proxy in
                                             MXLightArtwork(url: item.artworkURL,
