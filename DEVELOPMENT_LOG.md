@@ -12,3 +12,7 @@
 - 素材：由产品负责人将 studio_home_vinyl.jpg 上传至 MusicX/Assets.xcassets/studio_home_vinyl.imageset/。第二卡复用 daily_recommend；真实歌曲封面来自数据接口。黑胶新图为参照设计稿重新制作。
 - 未验收：素材尚未上传；未执行 Xcode 编译或 IPA 构建；需核对真机间距、玻璃材质、轮播第二卡文案、服务端各模块和离线回退路径。当前玻璃使用系统 ultraThinMaterial，非已验收的原生 Liquid Glass 实现。
 - 约束：素材上传前不得触发构建；验收前不合并 main；不修改旧 MusicX / MusicXS2 仓库。
+
+## 2026-11-29 — 设计基准更换
+
+用户授权废止旧版设计稿及其 UI 代码，统一迁移至新版。更新 UI_DESIGN_FREEZE.md 和 UI_BASELINE.md，撤销旧冻结约束。确认银灰 Icon、横向渐变排行榜、十张场景歌单和六张分类素材、iOS 26 原生 Liquid Glass 及全局导航。旧视图按新页面替换进度清理，功能代码不得一并删除。本次仅更新规范，未删除 Swift 源码、未改版本配置、未构建。
