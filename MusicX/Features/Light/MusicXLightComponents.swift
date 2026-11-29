@@ -403,6 +403,7 @@ struct MXStudioHomeChrome: View {
 
 struct MXLightSearch: View {
     @Binding var searchText: String
+    @FocusState.Binding var searchFieldFocused: Bool
     let songs: [MXLightTrack]
     let qqSongs: [MXLightTrack]
     let neteaseSongs: [MXLightTrack]
@@ -412,7 +413,7 @@ struct MXLightSearch: View {
     let currentTrackID: Int?
     let isPlaying: Bool
     let isLoading: Bool
-    let onScene: (String) -> Void
+    let onScene: (MXStudioCover) -> Void
     let onSong: (Int, String) -> Void
     let isFavorite: (Int) -> Bool
     let onFavorite: (Int) -> Void
@@ -462,244 +463,313 @@ struct MXLightSearch: View {
         }
     }
 
+    private var keyword: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private let inset: CGFloat = 20
+    private let secondaryInk = Color.gray
+
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("搜索")
-                        .font(.system(size: 30, weight: .heavy))
-                        .foregroundStyle(MXLight.ink)
-                    Spacer()
-                    Button { showSearchHistory = true } label: {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 23))
-                            .foregroundStyle(MXLight.ink)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("搜索历史")
-                }
-                .padding(.bottom, 23)
-
-                HStack(spacing: 11) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 20))
-                        .foregroundStyle(MXLight.ink)
-                    TextField("", text: $searchText,
-                              prompt: Text("搜索歌曲、歌手、专辑、歌单")
-                                .foregroundColor(MXLight.muted))
-                        .font(.system(size: 15))
-                        .foregroundStyle(MXLight.ink)
-                        .tint(MXLight.red)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .submitLabel(.search)
-                        .onSubmit { saveHistory(searchText) }
-                        .onChange(of: searchText) { _, _ in showAllSongs = false }
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 16))
-                                .foregroundStyle(MXLight.muted)
-                                .frame(width: 28, height: 36)
-                        }
+        VStack(spacing: 0) {
+            searchHeader
+            if !keyword.isEmpty { sourceSelector }
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 24) {
+                    if keyword.isEmpty {
+                        if !history.isEmpty { recentSearches }
+                        categorySection
+                        if !searchFieldFocused { suggestions }
+                    } else {
+                        results
                     }
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 46)
-                .background(MXLight.cream, in: Capsule())
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 9) {
-                        ForEach(["全部来源", "QQ 音乐", "网易云"], id: \.self) { name in
-                            Button { selectedSource = name } label: {
-                                Text(name)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(selectedSource == name ? .white : MXLight.ink)
-                                    .padding(.horizontal, 17)
-                                    .frame(height: 40)
-                                    .background(selectedSource == name ? MXLight.ink : MXLight.cream, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.top, 13)
-
-                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    MXLightSectionTitle(title: "热门搜索")
-                        .padding(.top, 29)
-                    ForEach(["周杰伦", "陈奕迅", "晴天", "夜曲", "后来"], id: \.self) { term in
-                        Button {
-                            saveHistory(term)
-                            searchText = term
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(MXLight.red)
-                                Text(term).foregroundStyle(MXLight.ink)
-                                Spacer()
-                            }
-                            .font(.system(size: 15))
-                            .padding(.vertical, 13)
-                        }.buttonStyle(.plain)
-                    }
-                    MXLightSectionTitle(title: "音乐分类").padding(.top, 24)
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12),
-                                        GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        ForEach(Array(["华语流行","经典老歌","轻音乐","纯音乐","摇滚","欧美音乐"].enumerated()),
-                                id: \.element) { i, item in
-                            Button { onScene(item) } label: {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    Image(systemName: ["music.note","opticaldisc","leaf","pianokeys",
-                                                       "guitars","headphones"][i])
-                                        .font(.system(size: 23))
-                                    Text(item).font(.system(size: 14, weight: .semibold))
-                                }
-                                .foregroundStyle(i % 2 == 0 ? MXLight.teal : MXLight.ink)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .frame(height: 84)
-                                .padding(.horizontal, 15)
-                                .background(i % 2 == 0 ? MXLight.ochre.opacity(0.27) :
-                                            MXLight.lightTeal,
-                                            in: RoundedRectangle(cornerRadius: 18))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.top, 14)
-                } else {
-                    MXLightSectionTitle(title: "歌曲")
-                        .padding(.top, 29)
-                    if isLoading && visibleSongs.isEmpty {
-                        ProgressView("正在搜索").tint(MXLight.teal)
-                            .frame(maxWidth: .infinity, minHeight: 85)
-                    }
-                    ForEach(Array((showAllSongs ? visibleSongs : Array(visibleSongs.prefix(4))).enumerated()),
-                            id: \.element.id) { i, song in
-                        HStack(spacing: 0) {
-                            MXLightTrackRow(
-                                track: song, index: i,
-                                onPlay: {
-                                    saveHistory(searchText)
-                                    onSong(song.id, selectedSource)
-                                },
-                                onFavorite: { onFavorite(song.id) },
-                                favorite: isFavorite(song.id),
-                                isCurrent: song.id == currentTrackID,
-                                isPlaying: isPlaying)
-                            if let src = song.source {
-                                Text(src == .qq ? "QQ 音乐" : src == .netease ? "网易云" : src.displayName)
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(MXLight.muted)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 5)
-                                    .background(MXLight.cream, in: RoundedRectangle(cornerRadius: 5))
-                            }
-                        }
-                    }
-                    if visibleSongs.count > 4 && !showAllSongs {
-                        Button { showAllSongs = true } label: {
-                            Text("查看全部歌曲")
-                                .font(.system(size: 14))
-                                .foregroundStyle(MXLight.ink)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 42)
-                                .background(MXLight.cream, in: Capsule())
-                        }
-                        .padding(.top, 5)
-                        .buttonStyle(.plain)
-                    }
-
-                    if !artists.isEmpty {
-                        MXLightSectionTitle(title: "歌手").padding(.top, 27)
-                        ForEach(Array(artists.prefix(5).enumerated()), id: \.element.id) { i, track in
-                            Button { onArtist(track.artist) } label: {
-                                HStack(spacing: 12) {
-                                    MXLightArtwork(url: track.artworkURL, size: 48, variant: i)
-                                        .clipShape(Circle())
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(track.artist).font(.system(size: 15, weight: .semibold))
-                                            .foregroundStyle(MXLight.ink)
-                                        Text("歌手").font(.system(size: 12)).foregroundStyle(MXLight.muted)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundStyle(MXLight.muted)
-                                }.padding(.vertical, 6)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    if !albums.isEmpty {
-                        MXLightSectionTitle(title: "专辑").padding(.top, 27)
-                        ForEach(Array(albums.prefix(5).enumerated()), id: \.element.id) { i, track in
-                            Button {
-                                saveHistory(searchText)
-                                onAlbum(track.album, track.artist)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    MXLightArtwork(url: track.artworkURL, size: 48, variant: i+3)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(track.album).font(.system(size: 15, weight: .semibold))
-                                            .foregroundStyle(MXLight.ink).lineLimit(1)
-                                        Text(track.artist).font(.system(size: 12)).foregroundStyle(MXLight.muted)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundStyle(MXLight.muted)
-                                }.padding(.vertical, 6)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    if !visiblePlaylists.isEmpty {
-                        MXLightSectionTitle(title: "歌单").padding(.top, 27)
-                        ForEach(Array(visiblePlaylists.prefix(5).enumerated()), id: \.element.id) { i, item in
-                            Button {
-                                saveHistory(searchText)
-                                onPlaylist(item.id)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    MXLightArtwork(url: item.artworkURL, size: 48, variant: i)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(item.name).font(.system(size: 15, weight: .semibold))
-                                            .foregroundStyle(MXLight.ink).lineLimit(1)
-                                        if let count = item.count {
-                                            Text("\(count) 首").font(.system(size: 12)).foregroundStyle(MXLight.muted)
-                                        }
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundStyle(MXLight.muted)
-                                }.padding(.vertical, 6)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    if !isLoading && visibleSongs.isEmpty && visiblePlaylists.isEmpty {
-                        VStack(spacing: 8) {
-                            Text(sourceError == nil ? "暂时没有搜索结果" : "当前来源搜索失败")
-                                .font(.system(size: 14))
-                                .foregroundStyle(MXLight.muted)
-                            if let sourceError {
-                                Text(sourceError)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(MXLight.muted)
-                                    .multilineTextAlignment(.center)
-                            }
-                        }
-                        .frame(maxWidth: .infinity).padding(.top, 25)
-                    }
-                }
+                .padding(.horizontal, inset)
+                .padding(.top, 20)
+                .padding(.bottom, searchFieldFocused ? 24 : 156)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .padding(.bottom, 30)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .background(MXLight.background)
+        .background(Color.white.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
         .sheet(isPresented: $showSearchHistory) {
             searchHistorySheet
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .preferredColorScheme(.light)
         }
+        .onChange(of: searchText) { _, _ in showAllSongs = false }
+        .onChange(of: selectedSource) { _, _ in showAllSongs = false }
+        .onDisappear { searchFieldFocused = false }
+    }
+
+    private var searchHeader: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("搜索").font(.system(size: 36, weight: .bold)).foregroundStyle(.black)
+                Spacer()
+                Button {
+                    searchFieldFocused = false
+                    showSearchHistory = true
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(.black).frame(width: 44, height: 44)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }.buttonStyle(.plain).accessibilityLabel("搜索历史")
+            }
+            HStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 18, weight: .medium)).foregroundStyle(secondaryInk)
+                    TextField("歌曲、歌手、专辑、歌单", text: $searchText)
+                        .font(.system(size: 16)).foregroundStyle(.black).tint(.blue)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .submitLabel(.search)
+                        .focused($searchFieldFocused)
+                        .onSubmit {
+                            saveHistory(searchText)
+                            searchFieldFocused = false
+                        }
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 17)).foregroundStyle(secondaryInk)
+                                .frame(width: 28, height: 40)
+                        }.buttonStyle(.plain).accessibilityLabel("清空搜索")
+                    }
+                }
+                .padding(.horizontal, 13).frame(height: 48)
+                .background(Color(uiColor: .systemGray6), in: Capsule())
+                if searchFieldFocused {
+                    Button("取消") { searchFieldFocused = false }
+                        .font(.system(size: 15, weight: .medium)).foregroundStyle(.blue)
+                        .fixedSize().buttonStyle(.plain)
+                }
+            }
+        }.padding(.horizontal, inset).padding(.top, 12).padding(.bottom, 8)
+    }
+
+    private var sourceSelector: some View {
+        HStack(spacing: 8) {
+            ForEach(["全部来源", "QQ 音乐", "网易云"], id: \.self) { name in
+                Button {
+                    selectedSource = name
+                } label: {
+                    Text(name).font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(selectedSource == name ? .blue : .black)
+                        .frame(maxWidth: .infinity).frame(height: 35)
+                        .background(selectedSource == name ? Color.blue.opacity(0.10) : Color(uiColor: .systemGray6), in: Capsule())
+                }.buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedSource == name ? .isSelected : [])
+            }
+        }.padding(.horizontal, inset).padding(.top, 5).padding(.bottom, 6)
+    }
+
+    private var recentSearches: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("最近搜索").font(.system(size: 23, weight: .bold)).foregroundStyle(.black)
+                Spacer()
+                Button("查看全部") {
+                    searchFieldFocused = false
+                    showSearchHistory = true
+                }.font(.system(size: 14, weight: .medium)).foregroundStyle(.blue)
+            }
+            ForEach(history.prefix(4), id: \.self) { term in
+                HStack(spacing: 8) {
+                    Button { chooseTerm(term) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "clock").foregroundStyle(secondaryInk)
+                            Text(term).foregroundStyle(.black).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Button { removeHistory(term) } label: {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(secondaryInk).frame(width: 36, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel("删除历史：\(term)")
+                }
+                Divider().opacity(0.5).padding(.leading, 30)
+            }
+        }
+    }
+
+    private var categorySection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("音乐分类").font(.system(size: 23, weight: .bold)).foregroundStyle(.black)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(MXStudioCover.categories) { cover in
+                    Button {
+                        searchFieldFocused = false
+                        onScene(cover)
+                    } label: {
+                        GeometryReader { proxy in
+                            ZStack(alignment: .bottomLeading) {
+                                HomeArtwork(name: cover.asset)
+                                LinearGradient(colors: [.clear, .black.opacity(0.60)], startPoint: .center, endPoint: .bottom)
+                                Text(cover.title).font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(.white).padding(12)
+                            }.frame(width: proxy.size.width, height: proxy.size.height)
+                                .clipped().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }.aspectRatio(1.55, contentMode: .fit)
+                    }.buttonStyle(.plain).accessibilityLabel(cover.title)
+                }
+            }
+        }
+    }
+
+    private var suggestions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("搜索建议").font(.system(size: 23, weight: .bold)).foregroundStyle(.black)
+            ForEach(["周杰伦", "陈奕迅", "晴天", "夜曲", "后来"], id: \.self) { term in
+                Button { chooseTerm(term) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(secondaryInk)
+                        Text(term).foregroundStyle(.black)
+                        Spacer()
+                        Image(systemName: "arrow.up.left").font(.system(size: 13)).foregroundStyle(secondaryInk)
+                    }.frame(minHeight: 37).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func chooseTerm(_ term: String) {
+        saveHistory(term)
+        searchText = term
+        searchFieldFocused = false
+    }
+
+    private var results: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            if isLoading && visibleSongs.isEmpty && visiblePlaylists.isEmpty {
+                ProgressView("正在搜索").tint(.gray).frame(maxWidth: .infinity, minHeight: 100)
+            }
+            if !visibleSongs.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        resultTitle("歌曲")
+                        Spacer()
+                        if visibleSongs.count > 4 {
+                            Button(showAllSongs ? "收起" : "查看全部") {
+                                showAllSongs.toggle()
+                            }.font(.system(size: 14, weight: .medium)).foregroundStyle(.blue)
+                        }
+                    }.padding(.bottom, 6)
+                    ForEach(showAllSongs ? visibleSongs : Array(visibleSongs.prefix(4))) { song in
+                        searchSongRow(song)
+                    }
+                }
+            }
+            if !artists.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    resultTitle("歌手").padding(.bottom, 6)
+                    ForEach(Array(artists.prefix(5))) { track in
+                        resultRow(title: track.artist, subtitle: "歌手", url: nil, circle: true) {
+                            saveHistory(searchText)
+                            searchFieldFocused = false
+                            onArtist(track.artist)
+                        }
+                    }
+                }
+            }
+            if !albums.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    resultTitle("专辑").padding(.bottom, 6)
+                    ForEach(Array(albums.prefix(5))) { track in
+                        resultRow(title: track.album, subtitle: track.artist, url: track.artworkURL) {
+                            saveHistory(searchText)
+                            searchFieldFocused = false
+                            onAlbum(track.album, track.artist)
+                        }
+                    }
+                }
+            }
+            if !visiblePlaylists.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    resultTitle("歌单").padding(.bottom, 6)
+                    ForEach(Array(visiblePlaylists.prefix(5))) { item in
+                        resultRow(title: item.name, subtitle: item.count.map { "\($0) 首" } ?? "歌单", url: item.artworkURL) {
+                            saveHistory(searchText)
+                            searchFieldFocused = false
+                            onPlaylist(item.id)
+                        }
+                    }
+                }
+            }
+            if !isLoading && visibleSongs.isEmpty && visiblePlaylists.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 34, weight: .light))
+                    Text(sourceError == nil ? "暂时没有搜索结果" : "当前来源搜索失败")
+                        .font(.system(size: 16, weight: .medium))
+                    if sourceError == nil { Text("试试其他关键词或切换来源").font(.system(size: 13)) }
+                }.foregroundStyle(secondaryInk).frame(maxWidth: .infinity, minHeight: 150)
+            }
+        }
+    }
+
+    private func resultTitle(_ title: String) -> some View {
+        Text(title).font(.system(size: 23, weight: .bold)).foregroundStyle(.black)
+    }
+
+    private func searchSongRow(_ song: MXLightTrack) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button {
+                    saveHistory(searchText)
+                    searchFieldFocused = false
+                    onSong(song.id, selectedSource)
+                } label: {
+                    HStack(spacing: 12) {
+                        MXStudioRemoteCover(url: song.artworkURL)
+                            .frame(width: 52, height: 52).clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(song.title).font(.system(size: 16, weight: .medium)).foregroundStyle(.black).lineLimit(1)
+                            Text(song.artist).font(.system(size: 13)).foregroundStyle(secondaryInk).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                if song.id == currentTrackID {
+                    Image(systemName: isPlaying ? "waveform" : "pause.fill")
+                        .font(.system(size: 14)).foregroundStyle(.blue)
+                }
+                if let src = song.source {
+                    Text(src == .qq ? "QQ" : src == .netease ? "网易云" : src.displayName)
+                        .font(.system(size: 11)).foregroundStyle(secondaryInk).lineLimit(1)
+                }
+                Menu {
+                    Button("播放", systemImage: "play.fill") {
+                        saveHistory(searchText)
+                        searchFieldFocused = false
+                        onSong(song.id, selectedSource)
+                    }
+                    Button(isFavorite(song.id) ? "取消收藏" : "收藏歌曲",
+                           systemImage: isFavorite(song.id) ? "heart.slash" : "heart") { onFavorite(song.id) }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(.black).frame(width: 32, height: 44)
+                }.accessibilityLabel("更多操作：\(song.title)")
+            }.padding(.vertical, 5)
+            Divider().opacity(0.55).padding(.leading, 64)
+        }
+    }
+
+    private func resultRow(title: String, subtitle: String, url: URL?, circle: Bool = false,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                MXStudioRemoteCover(url: url, symbol: circle ? "person.fill" : "music.note")
+                    .frame(width: 52, height: 52).clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: circle ? 26 : 6))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(.black).lineLimit(1)
+                    Text(subtitle).font(.system(size: 13)).foregroundStyle(secondaryInk).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .medium)).foregroundStyle(secondaryInk)
+            }.padding(.vertical, 5).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 
     private var searchHistorySheet: some View {
@@ -709,7 +779,7 @@ struct MXLightSearch: View {
                     if history.isEmpty {
                         Text("暂无搜索记录")
                             .font(.system(size: 14))
-                            .foregroundStyle(MXLight.muted)
+                            .foregroundStyle(Color.gray)
                             .frame(maxWidth: .infinity, minHeight: 140)
                     } else {
                         ForEach(history, id: \.self) { term in
@@ -721,9 +791,9 @@ struct MXLightSearch: View {
                                 } label: {
                                     HStack(spacing: 10) {
                                         Image(systemName: "clock.arrow.circlepath")
-                                            .foregroundStyle(MXLight.muted)
+                                            .foregroundStyle(Color.gray)
                                         Text(term)
-                                            .foregroundStyle(MXLight.ink)
+                                            .foregroundStyle(Color.black)
                                             .lineLimit(1)
                                         Spacer(minLength: 0)
                                     }
@@ -734,30 +804,30 @@ struct MXLightSearch: View {
                                 Button { removeHistory(term) } label: {
                                     Image(systemName: "xmark")
                                         .font(.system(size: 13))
-                                        .foregroundStyle(MXLight.muted)
+                                        .foregroundStyle(Color.gray)
                                         .frame(width: 44, height: 44)
                                 }
                                 .accessibilityLabel("删除历史：\(term)")
                             }
-                            MXLight.line.frame(height: 0.5)
+                            Color.gray.opacity(0.20).frame(height: 0.5)
                         }
                     }
                 }
                 .padding(.horizontal, 24)
             }
-            .background(MXLight.background)
+            .background(Color.white)
             .navigationTitle("搜索历史")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if !history.isEmpty {
                         Button("清空") { confirmClearHistory = true }
-                            .foregroundStyle(MXLight.red)
+                            .foregroundStyle(Color.blue)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { showSearchHistory = false }
-                        .foregroundStyle(MXLight.teal)
+                        .foregroundStyle(Color.blue)
                 }
             }
             .confirmationDialog("清空全部搜索历史？",
