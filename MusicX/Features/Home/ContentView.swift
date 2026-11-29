@@ -204,7 +204,7 @@ struct ContentView: View {
     @State private var backupNotice = ""
 
     private var selectedMusicQuality: MusicQuality {
-        .standard
+        .lossless // Automatic ceiling; the resource engine respects advertised tiers.
     }
 
     private var favorites: Set<Int> {
@@ -2936,7 +2936,9 @@ struct ContentView: View {
                 let resolver = LXMusicURLResolver()
                 let url: URL
                 do {
-                    url = try await resolver.resolveFresh(song: onlineSong, quality: selectedMusicQuality)
+                    // On a rejected stream, lower the ceiling instead of retrying FLAC endlessly.
+                    let retryCeiling: MusicQuality = retryCount == 0 ? .high : .standard
+                    url = try await resolver.resolveFresh(song: onlineSong, quality: retryCeiling)
                 } catch {
                     try Task.checkCancellation()
                     // The resolver already exhausts the permitted native/pyncmd
