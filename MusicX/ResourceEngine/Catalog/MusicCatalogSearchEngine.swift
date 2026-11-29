@@ -95,6 +95,7 @@ struct MusicCatalogSearchEngine {
     }
 
     func featuredPlaylists(count: Int = 30, forceRefresh: Bool = false) async throws -> [MusicPlaylist] {
+        if provider is StudioCloudCatalogProvider { return try await provider.featuredPlaylists(count: count) }
         let key = "catalog-featured-v2|\(count)"
         let cached: MusicCatalogStore.Snapshot<[MusicPlaylist]>? = await MusicCatalogStore.shared.snapshot(for: key)
         if let cached, !cached.needsRefresh, !forceRefresh { return cached.value }
@@ -118,6 +119,7 @@ struct MusicCatalogSearchEngine {
     }
 
     func playlistTracks(keyword: String, count: Int = 50, forceRefresh: Bool = false) async throws -> [MusicSong] {
+        if provider is StudioCloudCatalogProvider { return try await provider.playlistTracks(keyword: keyword, count: count) }
         let key = "catalog-playlist-keyword-v2|\(keyword)|\(count)"
         let cached: MusicCatalogStore.Snapshot<[MusicSong]>? = await MusicCatalogStore.shared.snapshot(for: key)
         if let cached, !cached.needsRefresh, !forceRefresh { return cached.value }
@@ -137,6 +139,7 @@ struct MusicCatalogSearchEngine {
     }
 
     func playlistTracks(playlistID: String, source: MusicSource, count: Int = 50, forceRefresh: Bool = false) async throws -> [MusicSong] {
+        if provider is StudioCloudCatalogProvider { return try await provider.playlistTracks(playlistID: playlistID, source: source, count: count) }
         let key = "catalog-playlist-tracks-v2|\(source.rawValue)|\(playlistID)|\(count)"
         let cached: MusicCatalogStore.Snapshot<[MusicSong]>? = await MusicCatalogStore.shared.snapshot(for: key)
         if let cached, !cached.needsRefresh, !forceRefresh { return cached.value }
@@ -153,6 +156,7 @@ struct MusicCatalogSearchEngine {
 
     // Rankings refresh every two hours. A failed refresh keeps the last valid snapshot.
     func toplist(_ chartName: String, count: Int = 50, forceRefresh: Bool = false) async throws -> [MusicSong] {
+        if provider is StudioCloudCatalogProvider { return try await provider.toplist(chartName, count: count) }
         let key = "catalog-chart-v4|\(chartName)|\(count)"
         let cached: MusicCatalogStore.Snapshot<[MusicSong]>? =
             await MusicCatalogStore.shared.snapshot(for: key)

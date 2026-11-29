@@ -162,6 +162,14 @@ def search(platform,keyword,page,limit,album=False):
             if root.get("code",200)!=200: raise ValueError("search failed")
             return [p.wy_song(x) for x in root["result"]["songs"]]
         except (OSError,ValueError,TypeError,KeyError): pass
+    if platform=="tx" and not album:
+        try:
+            result=p.qq_catalog("music.search.SearchCgiService","DoSearchForQQMusicDesktop",
+                {"query":keyword,"num_per_page":min(limit,30),"page_num":page,"search_type":0})
+            rows=result["body"]["song"]["list"]
+            songs=[qq_song(row) for row in rows]
+            if songs:return songs
+        except (OSError,ValueError,TypeError,KeyError): pass
     if platform=="kg" and not album:
         try:
             root=json_request("https://songsearch.kugou.com/song_search_v2",
@@ -179,10 +187,15 @@ def playlist_search(platform,keyword,limit):
         else: items=p.collect("wy","playlists")
     elif platform=="tx":
         if keyword:
-            root=json_request("https://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist",
-                {"query":keyword,"page_no":0,"num_per_page":limit,"format":"json"},"https://y.qq.com/")
-            rows=root["data"]["list"]
-            items=[p.entity("tx","playlist",x["dissid"],x["dissname"],cover=x.get("imgurl"),trackCount=x.get("song_count")) for x in rows]
+            result=p.qq_catalog("music.search.SearchCgiService","DoSearchForQQMusicDesktop",
+                {"query":keyword,"num_per_page":min(limit,30),"page_num":1,"search_type":3})
+            body=result["body"]
+            container=body.get("songlist",body.get("list",[]))
+            rows=container.get("list",[]) if isinstance(container,dict) else container
+            items=[p.entity("tx","playlist",x.get("dissid") or x.get("id") or x.get("tid") or x.get("dirid"),
+                x.get("dissname") or x.get("name") or x.get("title"),
+                cover=x.get("imgurl") or x.get("picurl") or x.get("cover") or x.get("cover_url"),
+                trackCount=x.get("songnum") or x.get("song_count")) for x in rows]
         else: items=p.collect("tx","playlists")
     elif platform=="kg":
         root=json_request("https://mobilecdn.kugou.com/api/v3/search/special",

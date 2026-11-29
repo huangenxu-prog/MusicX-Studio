@@ -44,6 +44,21 @@ final class Stub: URLProtocol {
             fatalError("Error response accepted")
         } catch {}
         precondition(server.cached()?.revision == 2)
-        print("Studio source ID, cached launch, conditional refresh, invalid JSON and HTTP failure passed")
+        // Gateway snapshots use exactly the same key for prewarm and detail.
+        let api = StudioContentAPI(server: server)
+        Stub.status = 200
+        Stub.payload = Data(#"[{"source":"tx","sourceID":"original","title":"fixture","artist":"artist","songId":42,"strMediaMid":"real-media"}]"#.utf8)
+        let full = try await api.request([MusicSong].self, operation:"playlist", platform:"tx", identity:"123", limit:100, refresh:true)
+        precondition(full.count == 1 && full[0].songId == 42 && full[0].strMediaMid == "real-media")
+        let cached = await api.cached([MusicSong].self, operation:"playlist", platform:"tx", identity:"123", limit:100)
+        precondition(cached == full)
+        Stub.status = 503
+        let fallback = try await api.request([MusicSong].self, operation:"playlist", platform:"tx", identity:"123", limit:100, refresh:true)
+        precondition(fallback == full)
+        Stub.status = 200
+        Stub.payload = Data("[]".utf8)
+        let empty = try await api.request([MusicSong].self, operation:"playlist", platform:"tx", identity:"123", limit:100, refresh:true)
+        precondition(empty == full)
+        print("Studio cached launch, conditional refresh, persistent gateway keys, QQ metadata and outage recovery passed")
     }
 }

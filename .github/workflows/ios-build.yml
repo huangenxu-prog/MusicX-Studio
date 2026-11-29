@@ -36,7 +36,7 @@ jobs:
 
       - name: Test Studio cached launch and outage recovery
         run: |
-          swiftc -parse-as-library MusicX/MusicSources/MusicSourceModels.swift MusicX/Features/Home/StudioFeed.swift scripts/studio-tests/StudioRegression.swift -o "$RUNNER_TEMP/studio-tests"
+          swiftc -parse-as-library MusicX/MusicSources/MusicSourceModels.swift MusicX/ResourceEngine/Contracts/MusicResourceProvider.swift MusicX/StudioCore/StudioPersistentStore.swift MusicX/StudioCore/StudioContentAPI.swift MusicX/Features/Home/StudioFeed.swift scripts/studio-tests/StudioRegression.swift -o "$RUNNER_TEMP/studio-tests"
           "$RUNNER_TEMP/studio-tests"
 
       - name: Test library playback queue

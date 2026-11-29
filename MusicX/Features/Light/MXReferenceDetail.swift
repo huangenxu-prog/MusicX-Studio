@@ -902,6 +902,30 @@ struct MXReferenceDetail: View {
         if !updated.isEmpty { tracks = updated }
     }
 
+    private func cachedCloudTracks() async -> [MusicSong]? {
+        let api = StudioContentAPI()
+        switch route {
+        case .playlistByID(let playlist):
+            return await api.cached([MusicSong].self, operation: "playlist", platform: playlist.source.rawValue,
+                                    identity: playlist.sourceID, limit: 100)
+        case .musicCategory(_, let subtitle, _, let keyword):
+            guard subtitle != "歌手" else { return nil }
+            return await api.cached([MusicSong].self, operation: subtitle == "场景歌单" ? "scene" : "genre",
+                                    keyword: keyword, limit: 50)
+        case .playlist(let keyword):
+            return await api.cached([MusicSong].self, operation: "scene", keyword: keyword, limit: 50)
+        case .chart(let name):
+            return await api.cached([MusicSong].self, operation: "chart", keyword: name, limit: 50)
+        case .charts:
+            return await api.cached([MusicSong].self, operation: "chart", keyword: chart, limit: 50)
+        case .newReleases:
+            return await api.cached([MusicSong].self, operation: "chart", keyword: "新歌榜", limit: 50)
+        case .daily:
+            return await api.cached([MusicSong].self, operation: "daily", limit: 50)
+        default: return nil
+        }
+    }
+
     @MainActor private func load(forceRefresh: Bool = false) async {
         isLoading = true
         errorText = nil
@@ -914,6 +938,7 @@ struct MXReferenceDetail: View {
         }
         if !isLocal {
             if case .studio(let dest) = route, let saved = dest.cachedSongs(), !saved.isEmpty { tracks = saved }
+            else if let saved = await cachedCloudTracks(), !saved.isEmpty { tracks = saved }
             else if let saved = await StudioPersistentStore.shared.read([MusicSong].self,key: cacheKey), !saved.isEmpty { tracks = saved }
         }
         let lastGood = tracks

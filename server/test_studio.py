@@ -413,3 +413,12 @@ class StudioContentArchitectureTest(unittest.TestCase):
                 self.assertEqual(content("genre","all","","轻音乐",1,50),result)
             with patch("server.studio_content.query",side_effect=ValueError("upstream unavailable")):
                 self.assertEqual(content("genre","all","","轻音乐",1,50,True),result)
+
+    def test_qq_search_preserves_native_playback_fields(self):
+        from .studio_content import search,playlist_search
+        row={"mid":"mid","id":42,"title":"Track","singer":[{"name":"Artist"}],"file":{"media_mid":"media"}}
+        with patch("server.providers.qq_catalog",return_value={"body":{"song":{"list":[row]}}}):
+            rows=search("tx","Track",1,30)
+            self.assertEqual((rows[0]["songId"],rows[0]["strMediaMid"]),(42,"media"))
+        with patch("server.providers.qq_catalog",return_value={"body":{"songlist":{"list":[{"dissid":123,"dissname":"List","songnum":300}]}}}):
+            self.assertEqual(playlist_search("tx","List",10)[0]["trackCount"],300)

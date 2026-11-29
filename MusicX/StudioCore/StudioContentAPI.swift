@@ -2,15 +2,38 @@ import Foundation
 
 /// One metadata gateway; no stream resolution or provider scripts.
 struct StudioContentAPI: Sendable {
+    private let overrideAddress: String?
+    private let session: URLSession
+
+    init(server: StudioServer? = nil) {
+        overrideAddress = server?.base.absoluteString
+        session = server?.session ?? .shared
+    }
+
     var address: String {
-        let raw = UserDefaults.standard.string(forKey: "studioServer") ?? StudioServer.defaultAddress
+        let raw = overrideAddress ?? UserDefaults.standard.string(forKey: "studioServer") ?? StudioServer.defaultAddress
         return raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? StudioServer.defaultAddress : raw
+    }
+
+    private func key(server: StudioServer, operation: String, platform: String, identity: String,
+                     keyword: String, page: Int, limit: Int) -> String {
+        [server.base.absoluteString, operation, platform, identity, keyword, String(page), String(min(max(limit,1),100))].joined(separator: "|")
+    }
+
+    func cached<T: Codable & Sendable>(_ type: T.Type, operation: String,
+        platform: String = "all", identity: String = "", keyword: String = "",
+        page: Int = 1, limit: Int = 50) async -> T? {
+        guard let server = StudioServer(address) else { return nil }
+        let cacheKey = key(server: server, operation: operation, platform: platform,
+                           identity: identity, keyword: keyword, page: page, limit: limit)
+        return await StudioPersistentStore.shared.read(type, key: cacheKey)
     }
     func request<T: Codable & Sendable>(_ type: T.Type, operation: String,
         platform: String = "all", identity: String = "", keyword: String = "",
         page: Int = 1, limit: Int = 50, refresh: Bool = false) async throws -> T {
         guard let server = StudioServer(address) else { throw URLError(.badURL) }
-        let key = [server.base.absoluteString, operation, platform, identity, keyword, String(page), String(limit)].joined(separator: "|")
+        let key = key(server: server, operation: operation, platform: platform,
+                      identity: identity, keyword: keyword, page: page, limit: limit)
         return try await StudioContentRepository.shared.load(type, key: key, refresh: refresh) {
             guard var components = URLComponents(url: server.base.appendingPathComponent("api/v1/content"), resolvingAgainstBaseURL: false) else { throw URLError(.badURL) }
             components.queryItems = [
@@ -22,7 +45,7 @@ struct StudioContentAPI: Sendable {
             guard let url = components.url else { throw URLError(.badURL) }
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 65)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200 else {
                 throw MusicSourceError.invalidResponse("Studio 内容服务 HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)")
             }
@@ -44,6 +67,16 @@ actor StudioContentRepository {
         let task = Task<Data, Error> {
             let value = try await fetch()
             try Task.checkCancellation()
+            if let rows = value as? [MusicSong], rows.isEmpty,
+               let saved = await disk.read(type, key: key),
+               let previous = saved as? [MusicSong], !previous.isEmpty {
+                return try JSONEncoder().encode(saved)
+            }
+            if let rows = value as? [MusicPlaylist], rows.isEmpty,
+               let saved = await disk.read(type, key: key),
+               let previous = saved as? [MusicPlaylist], !previous.isEmpty {
+                return try JSONEncoder().encode(saved)
+            }
             await disk.write(value, key: key)
             return try JSONEncoder().encode(value)
         }

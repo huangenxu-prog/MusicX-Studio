@@ -117,7 +117,7 @@ struct StudioServer {
 
     func songs(for item: StudioItem) async throws -> [MusicSong] {
         if item.kind == "playlist", let source = item.source, let identity = item.sourceID {
-            let tracks = try await StudioContentAPI().request([MusicSong].self, operation: "playlist",
+            let tracks = try await StudioContentAPI(server: self).request([MusicSong].self, operation: "playlist",
                 platform: source.rawValue, identity: identity, limit: 100, refresh: true)
             if !tracks.isEmpty, let data = try? JSONEncoder().encode(tracks), let url = try? file("detail-" + item.id) {
                 try? data.write(to: url, options: .atomic)
@@ -192,7 +192,7 @@ struct StudioDestination {
         return item.flatMap { server.cachedSongs(for: $0) }
     }
     func load() async throws -> [MusicSong] {
-        if let tracks, item == nil || item?.kind != "playlist" { return tracks }
+        if let tracks, !tracks.isEmpty, item == nil || item?.kind != "playlist" { return tracks }
         guard let item else { return [] }
         return try await server.songs(for: item)
     }
