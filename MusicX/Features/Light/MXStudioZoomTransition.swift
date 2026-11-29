@@ -5,24 +5,24 @@ import SwiftUI
 struct MXStudioNavigationEntry: Hashable {
     let id = UUID()
     let route: MusicDiscoveryRoute
-    let sourceID: UUID?
+    let sourceID: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 private struct MXStudioZoomActionKey: EnvironmentKey {
-    static let defaultValue: (UUID, () -> Void) -> Void = { _, action in action() }
+    static let defaultValue: (String, () -> Void) -> Void = { _, action in action() }
 }
 private struct MXStudioZoomNamespaceKey: EnvironmentKey {
     static let defaultValue: Namespace.ID? = nil
 }
 private struct MXStudioZoomSourceKey: EnvironmentKey {
-    static let defaultValue: UUID? = nil
+    static let defaultValue: String? = nil
 }
 
 extension EnvironmentValues {
-    var mxStudioZoomAction: (UUID, () -> Void) -> Void {
+    var mxStudioZoomAction: (String, () -> Void) -> Void {
         get { self[MXStudioZoomActionKey.self] }
         set { self[MXStudioZoomActionKey.self] = newValue }
     }
@@ -30,7 +30,7 @@ extension EnvironmentValues {
         get { self[MXStudioZoomNamespaceKey.self] }
         set { self[MXStudioZoomNamespaceKey.self] = newValue }
     }
-    var mxStudioZoomSource: UUID? {
+    var mxStudioZoomSource: String? {
         get { self[MXStudioZoomSourceKey.self] }
         set { self[MXStudioZoomSourceKey.self] = newValue }
     }
@@ -59,9 +59,9 @@ struct MXStudioZoomButton<Label: View>: View {
     var coverAspect: CGFloat? = nil
     var thumbnailSide: CGFloat? = nil
     let action: () -> Void
+    let sourceID: String
     @ViewBuilder let label: () -> Label
     @Environment(\.mxStudioZoomAction) private var perform
-    @State private var sourceID = UUID()
 
     var body: some View {
         Button {

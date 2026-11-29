@@ -40,7 +40,7 @@ struct MXStudioCoverGrid: View {
         if horizontal {
             MXStudioEditorialShelf(title: title, onMore: onMore) { width in
                 ForEach(covers) { cover in
-                    MXStudioZoomButton(coverAspect: 1, action: { onOpen(cover) }) {
+                    MXStudioZoomButton(coverAspect: 1, action: { onOpen(cover) }, sourceID: "home-cover-" + cover.id) {
                         MXStudioEditorialTile(title: cover.title, subtitle: "MusicX Studio", width: width) {
                             HomeArtwork(name: cover.asset)
                                 .overlay(alignment: .topTrailing) {
@@ -58,7 +58,7 @@ struct MXStudioCoverGrid: View {
             MXStudioHomeTitle(title: title, onMore: onMore)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
                 ForEach(covers) { cover in
-                    MXStudioZoomButton(coverAspect: 1.55, action: { onOpen(cover) }) {
+                    MXStudioZoomButton(coverAspect: 1.55, action: { onOpen(cover) }, sourceID: "grid-cover-" + cover.id) {
                         GeometryReader { proxy in
                             ZStack(alignment: .bottomLeading) {
                                 Image(cover.asset).resizable().scaledToFill()
@@ -98,7 +98,7 @@ struct MXStudioChartStrip: View {
     var body: some View {
         MXStudioEditorialShelf(title: "排行榜", onMore: onMore) { width in
             ForEach(MXStudioChart.allCases) { chart in
-                MXStudioZoomButton(coverAspect: 1, action: { onChart(chart, false) }) {
+                MXStudioZoomButton(coverAspect: 1, action: { onChart(chart, false) }, sourceID: "home-chart-" + chart.id) {
                     MXStudioEditorialTile(title: chart.route, subtitle: chart.subtitle, width: width) {
                         HomeArtwork(name: "studio_chart_" + chart.rawValue)
                             .overlay(alignment: .topLeading) {
@@ -123,7 +123,7 @@ struct MXStudioArtistStrip: View {
     var body: some View {
         MXStudioEditorialShelf(title: "艺人代表作") { width in
             ForEach(items.prefix(12)) { artist in
-                MXStudioZoomButton(coverAspect: 1, action: { onOpen(artist) }) {
+                MXStudioZoomButton(coverAspect: 1, action: { onOpen(artist) }, sourceID: "home-artist-" + artist.id) {
                     MXStudioEditorialTile(title: artist.title, subtitle: "代表作品", width: width) {
                         MXStudioRemoteCover(url: artist.artworkURL, symbol: "person.fill")
                     }

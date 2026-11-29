@@ -179,7 +179,7 @@ struct MXStudioHomeHero: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: MXStudioEditorialMetrics.spacing) {
                     ForEach(MXStudioFeatured.allCases) { item in
-                        MXStudioZoomButton(action: { onOpen(item) }) {
+                        MXStudioZoomButton(coverAspect: 0.75, action: { onOpen(item) }, sourceID: "home-hero-" + item.id) {
                             let width = MXStudioEditorialMetrics.heroWidth
                             ZStack(alignment: .bottomLeading) {
                                 HomeArtwork(name: item.asset)
@@ -196,6 +196,7 @@ struct MXStudioHomeHero: View {
                             }
                             .frame(width: width, height: width * 4 / 3)
                             .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .studioZoomCover(radius: 13)
                         }.buttonStyle(.plain).accessibilityLabel(item.title)
                     }
                 }.padding(.horizontal, MXStudioEditorialMetrics.inset)
@@ -442,7 +443,7 @@ struct MXLightSearch: View {
                                         GridItem(.flexible(), spacing: 12)], spacing: 12) {
                         ForEach(Array(["华语流行","经典老歌","轻音乐","纯音乐","摇滚","欧美音乐"].enumerated()),
                                 id: \.element) { i, item in
-                            MXStudioZoomButton(action: { onScene(item) }) {
+                            MXStudioZoomButton(action: { onScene(item) }, sourceID: "search-scene-" + item) {
                                 VStack(alignment: .leading, spacing: 12) {
                                     Image(systemName: ["music.note","opticaldisc","leaf","pianokeys",
                                                        "guitars","headphones"][i])
@@ -525,7 +526,7 @@ struct MXLightSearch: View {
                             MXStudioZoomButton(thumbnailSide: 48, action: {
                                 saveHistory(searchText)
                                 onAlbum(track.album, track.artist)
-                            }) {
+                            }, sourceID: "search-album-" + String(track.id)) {
                                 HStack(spacing: 12) {
                                     MXLightArtwork(url: track.artworkURL, size: 48, variant: i+3, kind: .album)
                                         .studioZoomCover(radius: 7)
@@ -546,7 +547,7 @@ struct MXLightSearch: View {
                             MXStudioZoomButton(thumbnailSide: 48, action: {
                                 saveHistory(searchText)
                                 onPlaylist(item.id)
-                            }) {
+                            }, sourceID: "search-playlist-" + item.id) {
                                 HStack(spacing: 12) {
                                     MXLightArtwork(url: item.artworkURL, size: 48, variant: i, kind: .playlist)
                                         .studioZoomCover(radius: 7)
@@ -751,7 +752,7 @@ struct MXLightLibrary: View {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
                                             GridItem(.flexible(), spacing: 14)], spacing: 16) {
                             ForEach(Array(playlists.enumerated()), id: \.element.id) { index, item in
-                                MXStudioZoomButton(coverAspect: 1, action: { onPlaylist(item.id) }) {
+                                MXStudioZoomButton(coverAspect: 1, action: { onPlaylist(item.id) }, sourceID: "library-playlist-" + item.id) {
                                     VStack(alignment: .leading, spacing: 7) {
                                         GeometryReader { proxy in
                                             MXLightArtwork(url: item.artworkURL,

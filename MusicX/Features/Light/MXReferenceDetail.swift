@@ -644,9 +644,9 @@ struct MXReferenceDetail: View {
             if !artistAlbums.isEmpty {
                 Text("专辑").font(.system(size: 23, weight: .bold)).foregroundStyle(foreground)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 12) {
+                    LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(artistAlbums) { album in
-                            MXStudioZoomButton(coverAspect: 1, action: { onOpen(.album(title: album.title, artist: album.artist)) }) {
+                            MXStudioZoomButton(coverAspect: 1, action: { onOpen(.album(title: album.title, artist: album.artist)) }, sourceID: route.id + "-album-" + album.id) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     MXStudioRemoteCover(url: album.artwork, kind: .album)
                                         .frame(width: 146, height: 146).clipped()
@@ -664,9 +664,9 @@ struct MXReferenceDetail: View {
             if !relatedArtistPlaylists.isEmpty {
                 Text("相关歌单").font(.system(size: 23, weight: .bold)).foregroundStyle(foreground)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 12) {
+                    LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(relatedArtistPlaylists) { playlist in
-                            MXStudioZoomButton(coverAspect: 1, action: { onOpen(.playlistByID(playlist)) }) {
+                            MXStudioZoomButton(coverAspect: 1, action: { onOpen(.playlistByID(playlist)) }, sourceID: route.id + "-related-" + playlist.id) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     MXStudioRemoteCover(url: playlist.artworkURL, kind: .playlist)
                                         .frame(width: 146, height: 146).clipped()
@@ -685,42 +685,50 @@ struct MXReferenceDetail: View {
     }
 
     @MainActor private func loadArtistArtwork() async {
-        var candidates: [URL] = []
+        let started = ContinuousClock.now
+        var best: MXArtistPreparedArtwork?
+        var tried = Set<URL>()
+        func tryImage(_ url: URL) async {
+            guard !Task.isCancelled, tried.insert(url).inserted else { return }
+            if let candidate = await MXArtistArtworkCache.shared.image(for: url),
+               candidate.shortSide > (best?.shortSide ?? 0) {
+                best = candidate
+            }
+        }
+        // A card's real portrait takes priority; do not wait on a second
+        // platform's artist search before attempting the known source.
         if case .studio(let dest) = route, let url = dest.artwork {
-            // Only try a larger rendition for the existing Kugou size template.
             if url.host?.contains("kugou") == true, url.path.contains("/240/"),
                let large = URL(string: url.absoluteString.replacingOccurrences(of: "/240/", with: "/1000/")) {
-                candidates.append(large)
+                await tryImage(large)
             }
-            candidates.append(url)
+            if (best?.shortSide ?? 0) < 1000 { await tryImage(url) }
         }
-        if let url = try? await NetEaseNativeAPIClient().studioArtistArtwork(name: contentTitle) {
+        if (best?.shortSide ?? 0) < 1000,
+           !Task.isCancelled,
+           let url = try? await NetEaseNativeAPIClient().studioArtistArtwork(name: contentTitle) {
             if var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
                 var query = (parts.queryItems ?? []).filter { $0.name != "param" }
                 query.append(URLQueryItem(name: "param", value: "1200y1200"))
                 parts.queryItems = query
-                if let large = parts.url { candidates.append(large) }
+                if let large = parts.url { await tryImage(large) }
             }
-            candidates.append(url)
+            if (best?.shortSide ?? 0) < 1000 { await tryImage(url) }
         }
-        var best: UIImage?
-        var bestSide = 0
-        for url in candidates {
-            guard !Task.isCancelled else { return }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 8
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200,
-                  let image = UIImage(data: data), let pixels = image.cgImage else { continue }
-            let side = min(pixels.width, pixels.height)
-            if side > bestSide { best = image; bestSide = side }
-            if side >= 1000 { break }
+        // Never replace the entire artist header during the native push.
+        let earliest = started.advanced(by: .milliseconds(500))
+        if ContinuousClock.now < earliest { try? await ContinuousClock().sleep(until: earliest) }
+        guard !Task.isCancelled, let best else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            artistImage = best.image
+            artistShortSide = best.shortSide
+            if best.shortSide >= 1000 {
+                immersiveColor = Color(red: best.rgb.0, green: best.rgb.1, blue: best.rgb.2)
+            }
+            onArtistImmersion(best.shortSide >= 1000)
         }
-        guard !Task.isCancelled else { return }
-        artistImage = best
-        artistShortSide = bestSide
-        if bestSide >= 1000, let best { updateImmersiveColor(best) }
-        onArtistImmersion(bestSide >= 1000 && best != nil)
     }
 
     private var dailyIntro: some View {
@@ -818,7 +826,7 @@ struct MXReferenceDetail: View {
     }
 
     private var songListSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(isArtist ? "热门歌曲" : isAlbum ? "曲目" :
                      isDaily ? "今日歌曲" : isCharts ? chart + " TOP 50" : "歌曲列表")
@@ -859,7 +867,7 @@ struct MXReferenceDetail: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
                             GridItem(.flexible(), spacing: 14)], spacing: 18) {
             ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
-                MXStudioZoomButton(coverAspect: 1, action: { onOpen(.playlistByID(playlist)) }) {
+                MXStudioZoomButton(coverAspect: 1, action: { onOpen(.playlistByID(playlist)) }, sourceID: route.id + "-grid-" + playlist.id) {
                     VStack(alignment: .leading, spacing: 7) {
                         GeometryReader { proxy in
                             MXLightArtwork(url: playlist.artworkURL,

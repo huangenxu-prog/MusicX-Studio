@@ -278,7 +278,7 @@ struct ContentView: View {
     @State private var globalCatalogRefreshTask: Task<Void, Never>?
     @State private var homeLoadError: String?
     @State private var studioNavigationPath: [MXStudioNavigationEntry] = []
-    @State private var pendingStudioSource: UUID?
+    @State private var pendingStudioSource: String?
     @Namespace private var studioNavigationNamespace
     @Environment(\.accessibilityReduceMotion) private var studioReduceMotion
 
@@ -337,7 +337,7 @@ struct ContentView: View {
 
     var body: some View {
         finalAppView
-            .preferredColorScheme(isPlayerPresented || studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
+            .preferredColorScheme(isPlayerPresented || appearanceMode != "light" ? .dark : .light)
     }
 
     private var finalAppView: some View {
@@ -508,6 +508,7 @@ struct ContentView: View {
     private var playbackView: some View {
         NavigationStack(path: $studioNavigationPath) {
             appContent
+                .environment(\.colorScheme, appearanceMode == "light" ? .light : .dark)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: MXStudioNavigationEntry.self) { entry in
                     nativeStudioDestination(entry)
@@ -515,7 +516,6 @@ struct ContentView: View {
         }
         .environment(\.mxStudioZoomNamespace, studioNavigationNamespace)
         .environment(\.mxStudioZoomAction, openStudioZoom)
-            .preferredColorScheme(isPlayerPresented || studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
             .confirmationDialog("播放设置", isPresented: $isSettingsAlertPresented, titleVisibility: .visible) {
                 Button("标准音质 · 128 kbps") { playbackQualityRaw = MusicQuality.standard.rawValue }
                 Button("取消", role: .cancel) { }
@@ -691,7 +691,7 @@ struct ContentView: View {
     }
 
 
-    private func openStudioZoom(_ sourceID: UUID, _ action: () -> Void) {
+    private func openStudioZoom(_ sourceID: String, _ action: () -> Void) {
         guard appearanceMode == "light", !studioReduceMotion else { action(); return }
         pendingStudioSource = sourceID
         defer { pendingStudioSource = nil }

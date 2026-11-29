@@ -192,7 +192,7 @@ struct MXStudioPlaylistPage: View {
         let theme = selected.feature
         return MXStudioZoomButton(coverAspect: 16.0 / 9.0, action: {
             onOpenTheme(theme.title, theme.asset, theme.keyword)
-        }) {
+        }, sourceID: "playlist-feature-" + selected.rawValue) {
             VStack(alignment: .leading, spacing: 0) {
                 GeometryReader { proxy in
                     HomeArtwork(name: theme.asset)
@@ -228,7 +228,7 @@ struct MXStudioPlaylistPage: View {
             case .studio(let item): onOpenStudio(item)
             case .platform(let playlist): onOpenPlaylist(playlist)
             }
-        }) {
+        }, sourceID: "playlist-entry-" + selected.rawValue + "-" + entry.id) {
             VStack(alignment: .leading, spacing: 5) {
                 GeometryReader { proxy in
                     MXStudioRemoteCover(url: entry.artwork, symbol: "music.note.list")
