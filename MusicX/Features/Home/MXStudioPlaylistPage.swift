@@ -205,7 +205,7 @@ struct MXStudioPlaylistPage: View {
                         .accessibilityAddTraits(selected == category ? .isSelected : [])
                 }
             }.padding(.horizontal, inset)
-        }.padding(.bottom, 11)
+        }.padding(.bottom, 3)
     }
 
     private var featuredCard: some View {
