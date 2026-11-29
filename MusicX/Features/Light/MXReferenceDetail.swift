@@ -259,10 +259,10 @@ struct MXReferenceDetail: View {
         return VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 Group {
-                    if let immersiveImage {
-                        Image(uiImage: immersiveImage).resizable().scaledToFill()
-                    } else if let fixedArtwork {
+                    if let fixedArtwork {
                         HomeArtwork(name: fixedArtwork)
+                    } else if let immersiveImage {
+                        Image(uiImage: immersiveImage).resizable().interpolation(.high).scaledToFill()
                     } else {
                         immersiveColor.overlay {
                             Image(systemName: "music.note").font(.system(size: 90, weight: .ultraLight))

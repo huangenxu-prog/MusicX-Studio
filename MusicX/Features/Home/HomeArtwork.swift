@@ -9,8 +9,8 @@ struct HomeArtwork: View {
     var body: some View {
         GeometryReader { proxy in
             Group {
-                if !name.isEmpty, let image = UIImage(named: name) {
-                    Image(uiImage: image).resizable().scaledToFill()
+                if !name.isEmpty, UIImage(named: name) != nil {
+                    Image(name).resizable().interpolation(.high).scaledToFill()
                 } else {
                     Color(uiColor: .systemGray5)
                         .overlay {

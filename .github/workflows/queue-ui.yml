@@ -23,7 +23,7 @@ jobs:
       - name: Prepare resources and generate Xcode project
         run: |
           brew install xcodegen
-          unzip -oq MusicX-Studio-EditorialAssets.zip -d MusicX/Assets.xcassets
+          python3 scripts/install_editorial_artwork.py
           xcodegen generate
       - name: Exercise favorites and recent-play queues on iPhone simulator
         run: |

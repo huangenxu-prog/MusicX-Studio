@@ -51,9 +51,7 @@ jobs:
 
       - name: Install approved Studio 2.0 artwork
         run: |
-          test -s MusicX-Studio-EditorialAssets.zip
-          unzip -tq MusicX-Studio-EditorialAssets.zip
-          unzip -oq MusicX-Studio-EditorialAssets.zip -d MusicX/Assets.xcassets
+          python3 scripts/install_editorial_artwork.py
           python3 - <<'PYCODE'
           from pathlib import Path
           import json
