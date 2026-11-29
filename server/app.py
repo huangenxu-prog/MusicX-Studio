@@ -58,20 +58,38 @@ async def headers(req,call):
     return res
 
 
+def distinct_artist_sections(raw):
+    sections=json.loads(raw)
+    changed=False
+    for section in sections:
+        if section.get("type")!="artists":continue
+        seen=set(); items=[]
+        for item in section["items"]:
+            key=cat.norm(item.get("title"))
+            if key and key in seen:
+                changed=True
+                continue
+            if key:seen.add(key)
+            items.append(item)
+        section["items"]=items
+    return cat.dump(sections) if changed else raw
+
+
 @app.get("/api/v1/home")
 def home(req:Request):
     with database() as db:
         row=db.execute("SELECT id,body,config FROM release ORDER BY id DESC LIMIT 1").fetchone()
     if not row:
         raise HTTPException(503,"尚无已发布内容")
-    token="studio-"+str(row[0])+"-"+sha256(row[1].encode()).hexdigest()[:20]
+    body=distinct_artist_sections(row[1])
+    token="studio-"+str(row[0])+"-"+sha256(body.encode()).hexdigest()[:20]
     etag='"'+token+'"'
     empty=not any(c["enabled"] for c in json.loads(row[2]))
     headers={"ETag":etag,"Cache-Control":"no-cache"}
     if req.headers.get("if-none-match")==etag:
         return Response(status_code=304,headers=headers)
     prefix=cat.dump(dict(schema=1,revision=row[0],cacheTag=token,intentionallyEmpty=empty))
-    return Response(prefix[:-1]+',"sections":'+row[1]+'}',media_type="application/json",headers=headers)
+    return Response(prefix[:-1]+',"sections":'+body+'}',media_type="application/json",headers=headers)
 
 
 @app.get("/api/v1/items/{rid}")
