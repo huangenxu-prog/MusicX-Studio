@@ -8,6 +8,7 @@ struct MXReferenceDetail: View {
     let route: MusicDiscoveryRoute
     let favorites: [MusicSong]
     let onBack: () -> Void
+    @Environment(\.dismiss) private var dismiss
     let onPlay: (MusicSong, [MusicSong]) -> Void
     let onOpen: (MusicDiscoveryRoute) -> Void
     let isFavorite: (MusicSong) -> Bool
@@ -261,7 +262,7 @@ struct MXReferenceDetail: View {
                 else if new >= 4 && new > old { onChromeScroll(true) }
                 else if new < old { onChromeScroll(false) }
             }
-            immersiveNavigation
+            immersiveNavigation.zIndex(2)
         }
         .environment(\.colorScheme, .dark)
         .task(id: artworkKey) { if !isArtist { await loadImmersiveArtwork() } }
@@ -336,9 +337,10 @@ struct MXReferenceDetail: View {
     private var immersiveNavigation: some View {
         GlassEffectContainer(spacing: 12) {
             HStack {
-                Button(action: onBack) {
+                Button { dismiss() } label: {
                     Image(systemName: "chevron.left").font(.system(size: 21, weight: .medium))
                         .frame(width: 46, height: 46)
+                        .contentShape(Rectangle())
                         .glassEffect(.regular.interactive(), in: .circle)
                 }.buttonStyle(.plain).accessibilityLabel("返回")
                 Spacer()
@@ -436,11 +438,12 @@ struct MXReferenceDetail: View {
 
     private var topBar: some View {
         HStack {
-            Button(action: onBack) {
+            Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 19))
-                    .frame(width: 40, height: 42, alignment: .leading)
-            }
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("返回")
             Spacer(minLength: 0)
             Text(visibleTitle.count > 16 ? "" : visibleTitle)
                 .font(.system(size: 16, weight: .bold))
@@ -456,7 +459,7 @@ struct MXReferenceDetail: View {
                         if let random = tracks.randomElement() { onPlay(random, tracks) }
                     }
                 }
-                Button("返回", systemImage: "chevron.left", action: onBack)
+                Button("返回", systemImage: "chevron.left") { dismiss() }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 21, weight: .semibold))
@@ -902,6 +905,29 @@ struct MXReferenceDetail: View {
         if !updated.isEmpty { tracks = updated }
     }
 
+    private func dailySelection(_ songs: [MusicSong]) -> [MusicSong] {
+        func key(_ text: String) -> String {
+            text.precomposedStringWithCompatibilityMapping.lowercased()
+                .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        }
+        var seen = Set<String>()
+        var counts: [String: Int] = [:]
+        var preferred: [MusicSong] = []
+        var overflow: [MusicSong] = []
+        for song in songs {
+            let artist = key(song.artist)
+            let identity = key(song.title) + "|" + artist
+            guard seen.insert(identity).inserted else { continue }
+            if counts[artist, default: 0] < 3 {
+                preferred.append(song)
+                counts[artist, default: 0] += 1
+            } else {
+                overflow.append(song)
+            }
+        }
+        return Array((preferred + overflow).prefix(30))
+    }
+
     private func cachedCloudTracks() async -> [MusicSong]? {
         let api = StudioContentAPI()
         switch route {
@@ -941,6 +967,7 @@ struct MXReferenceDetail: View {
             else if let saved = await cachedCloudTracks(), !saved.isEmpty { tracks = saved }
             else if let saved = await StudioPersistentStore.shared.read([MusicSong].self,key: cacheKey), !saved.isEmpty { tracks = saved }
         }
+        if isDaily { tracks = dailySelection(tracks) }
         let lastGood = tracks
         if !tracks.isEmpty { isLoading = false }
         defer { isLoading = false }
@@ -1000,6 +1027,7 @@ struct MXReferenceDetail: View {
                     tracks = try await catalog.categoryTracks(keyword: keyword, count: 50)
                 }
             }
+            if isDaily { tracks = dailySelection(tracks) }
             if isArtist {
                 var seen = Set<String>()
                 tracks = Array(tracks.filter { seen.insert($0.id).inserted }.prefix(30))

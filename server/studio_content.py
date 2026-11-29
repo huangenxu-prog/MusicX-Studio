@@ -175,7 +175,11 @@ def search(platform,keyword,page,limit,album=False):
         try:
             root=json_request("https://songsearch.kugou.com/song_search_v2",
                 {"keyword":keyword,"page":page,"pagesize":limit,"platform":"WebFilter","filter":2})
-            return [kg_song(x) for x in root["data"]["lists"]]
+            rows=[]
+            for row in root["data"]["lists"]:
+                try: rows.append(kg_song(row))
+                except (ValueError,KeyError,TypeError,AttributeError):continue
+            if rows:return rows
         except (OSError,ValueError,TypeError,KeyError): pass
     return gd_search(platform,keyword,page,limit,album)
 
@@ -240,7 +244,14 @@ def official_query(operation,platform,identity,keyword,page,limit):
     if operation=="playlist":
         if platform=="kg" and identity.isdecimal():identity="id_"+identity
         return official.full_playlist(platform,identity)
-    if operation=="search":return official.search(platform,keyword,page,limit)
+    if operation=="search":
+        if platform!="kg":return official.search(platform,keyword,page,limit)
+        # Same platform and exact query; metadata only.
+        try:
+            rows=official.search(platform,keyword,page,min(limit,30))
+            if rows:return rows
+        except (OSError,ValueError,KeyError,TypeError):pass
+        return search(platform,keyword,page,min(limit,30),False)
     if operation=="playlists":
         if platform!="all":return official.playlist_search(platform,keyword,limit)
         return collect_sources(lambda s:official.playlist_search(s,keyword,limit),limit)

@@ -164,16 +164,8 @@ struct MXReferencePlayer: View {
                 Button(isFavorite ? "取消收藏" : "收藏歌曲", systemImage: isFavorite ? "heart.slash" : "heart", action: onFavorite)
                     .disabled(song == nil)
                 Button("睡眠定时", systemImage: "moon.zzz", action: onSleepTimer)
-                Menu {
-                    ForEach(PlaybackOrder.allCases, id: \.rawValue) { order in
-                        Button {
-                            onOrder(order)
-                        } label: {
-                            Label(order.title, systemImage: repeatMode == order.rawValue ? "checkmark" : order.symbol)
-                        }
-                    }
-                } label: {
-                    Label("播放模式 · " + repeatLabel, systemImage: PlaybackOrder(stored: repeatMode).symbol)
+                Button(action: onRepeat) {
+                    Label(repeatLabel, systemImage: PlaybackOrder(stored: repeatMode).symbol)
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 22, weight: .semibold))

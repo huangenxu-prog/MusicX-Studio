@@ -138,7 +138,13 @@ def materialize(db,rid,platforms):
     by_platform={r[0]:json.loads(r[1]) for r in rows}
     for p in platforms:
         if p in by_platform:
-            return dict(by_platform[p],id=rid)
+            selected=dict(by_platform[p],id=rid)
+            if selected.get("kind")=="song" and not selected.get("artworkURL"):
+                for variant in by_platform.values():
+                    if variant.get("artworkURL"):
+                        selected["artworkURL"]=variant["artworkURL"]
+                        break
+            return selected
     return None
 
 

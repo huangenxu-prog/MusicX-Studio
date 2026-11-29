@@ -28,7 +28,7 @@ struct MusicCatalogSearchEngine {
                     for source in sources {
                         group.addTask {
                             do {
-                                let count = source == .netease ? 100 : 50
+                                let count = source == .netease ? 100 : (source == .kugou ? 30 : 50)
                                 let songs = try await provider.search(
                                     keyword: query,
                                     source: source,

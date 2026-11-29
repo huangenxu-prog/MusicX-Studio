@@ -168,7 +168,6 @@ struct ContentView: View {
     @State private var seekPreviewTime: TimeInterval = 0
     @StateObject private var playerStore = PlayerStore()
     @State private var onlineResults: [AppSong] = []
-    @State private var lightSearchSource: MusicSource? = nil
     @State private var searchResultsBySource: [MusicSource: [AppSong]] = [:]
     @State private var searchErrorsBySource: [MusicSource: String] = [:]
     @State private var isSearching = false
@@ -724,7 +723,6 @@ struct ContentView: View {
     }
 
     private var lightSearchSongs: [AppSong] {
-        if let source = lightSearchSource { return searchResultsBySource[source] ?? [] }
         return filteredSongs
     }
 
@@ -733,8 +731,8 @@ struct ContentView: View {
             ?? searchResultsBySource.values.lazy.flatMap { $0 }.first(where: { $0.id == id })
     }
 
-    private func playLightSearchResult(_ id: Int, from selectedSource: MusicSource?) {
-        let queue = selectedSource.map { searchResultsBySource[$0] ?? [] } ?? filteredSongs
+    private func playLightSearchResult(_ id: Int) {
+        let queue = filteredSongs
         guard let found = queue.first(where: { $0.id == id })
                 ?? lightSearchSong(id) else { return }
         playbackQueueSongs = queue.contains(where: { $0.id == found.id })
@@ -786,12 +784,12 @@ struct ContentView: View {
             )
         case .search:
             MXLightSearch(
-                searchText: $searchText, selectedSource: $lightSearchSource, songs: lightSearchSongs.map(lightSong),
-                playlists: lightSearchPlaylistResults.filter { lightSearchSource == nil || $0.source == lightSearchSource }.map(lightPlaylist),
+                searchText: $searchText, songs: lightSearchSongs.map(lightSong),
+                playlists: lightSearchPlaylistResults.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
                 isLoading: isSearching, onScene: openStudioCover,
                 onSong: { id in
-                    playLightSearchResult(id, from: lightSearchSource)
+                    playLightSearchResult(id)
                 },
                 isFavorite: { id in favorites.contains(id) },
                 onFavorite: { id in
@@ -1084,9 +1082,8 @@ struct ContentView: View {
         }
         switch item {
         case .daily:
-            if let daily, let server = StudioServer(studioAddress) {
-                pushLightRoute(.studio(StudioDestination(section: daily, server: server, localArtwork: item.asset)))
-            } else { pushLightRoute(.daily) }
+            // The home snapshot is not the complete daily playlist.
+            pushLightRoute(.daily)
         case .favorites:
             pushLightRoute(.featuredPick)
         case .shuffle:

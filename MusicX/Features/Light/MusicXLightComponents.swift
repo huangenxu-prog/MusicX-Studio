@@ -216,7 +216,7 @@ struct MXStudioHomeSongs: View {
                 Text("暂无可展示的歌曲").font(.system(size: 13)).foregroundStyle(.secondary)
                     .frame(width: width * 2, height: 70, alignment: .leading)
             } else {
-                ForEach(songs.prefix(12)) { track in
+                ForEach(songs.prefix(24)) { track in
                     Button { onSong(track.id) } label: {
                         MXStudioEditorialTile(title: track.title, subtitle: track.artist, width: width) {
                             MXStudioRemoteCover(url: track.artworkURL)
@@ -337,7 +337,6 @@ struct MXStudioHomeChrome: View {
 
 struct MXLightSearch: View {
     @Binding var searchText: String
-    @Binding var selectedSource: MusicSource?
     let songs: [MXLightTrack]
     let playlists: [MXLightCollection]
     let currentTrackID: Int?
@@ -362,29 +361,6 @@ struct MXLightSearch: View {
     private var visibleSongs: [MXLightTrack] { songs }
     private var visiblePlaylists: [MXLightCollection] { playlists }
 
-    private var sourceFilter: some View {
-        let choices: [(MusicSource?, String)] = [(nil, "全部"), (.netease, "网易云"), (.qq, "QQ音乐"), (.kugou, "酷狗"), (.kuwo, "酷我")]
-        return HStack(spacing: 5) {
-            ForEach(choices.indices, id: \.self) { index in
-                let choice = choices[index]
-                Button {
-                    selectedSource = choice.0
-                    showAllSongs = false
-                } label: {
-                    Text(choice.1)
-                        .font(.system(size: 13, weight: selectedSource == choice.0 ? .semibold : .regular))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .foregroundStyle(selectedSource == choice.0 ? Color.white : Color.black)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 32)
-                        .background(selectedSource == choice.0 ? Color.black : Color(uiColor: .systemGray6), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selectedSource == choice.0 ? .isSelected : [])
-            }
-        }
-    }
     private var artists: [MXLightTrack] {
         var seen = Set<String>()
         return visibleSongs.filter { !$0.artist.isEmpty && seen.insert($0.artist).inserted }
@@ -493,12 +469,14 @@ struct MXLightSearch: View {
                     }
                     .padding(.top, 14)
                 } else {
-                    sourceFilter.padding(.top, 18)
                     MXLightSectionTitle(title: "歌曲", studioPalette: true)
                         .padding(.top, 22)
                     if isLoading && visibleSongs.isEmpty {
                         ProgressView("正在搜索").tint(Color.blue)
                             .frame(maxWidth: .infinity, minHeight: 85)
+                    } else if visibleSongs.isEmpty {
+                        Text("暂无匹配歌曲").font(.system(size: 13)).foregroundStyle(.secondary)
+                            .padding(.vertical, 10)
                     }
                     ForEach(Array((showAllSongs ? visibleSongs : Array(visibleSongs.prefix(4))).enumerated()),
                             id: \.element.id) { i, song in
