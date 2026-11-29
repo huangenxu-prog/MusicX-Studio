@@ -30,7 +30,7 @@ def duration(value):
     if isinstance(value,str) and re.fullmatch(r"\d+:\d{2}",value):
         a,b=map(int,value.split(":"))
         if b<60:return a*60+b
-    if isinstance(value,(int,float)) and 0<=value<=86400:return value
+    if not isinstance(value,bool) and isinstance(value,(int,float)) and 0<=value<=86400:return value
     return None
 
 def artwork(value):
@@ -42,8 +42,10 @@ def song(source,row):
     if row.get("isLocal") is not False or meta.get("source")!=source or not meta.get("musicId") or not row.get("name"):
         raise ValueError("invalid official song identity")
     rid=str(meta["musicId"])
-    out=dict(source=source,sourceID=rid,kind="song",title=row["name"],artist=row.get("singer") or "",
-             album=meta.get("albumName") or "",duration=duration(row.get("interval")),lyricID=rid)
+    if not isinstance(row["name"],str) or not row["name"].strip():raise ValueError("invalid song title")
+    def string(value):return value if isinstance(value,str) else ""
+    out=dict(source=source,sourceID=rid,kind="song",title=row["name"],artist=string(row.get("singer")),
+             album=string(meta.get("albumName")),duration=duration(row.get("interval")),lyricID=rid)
     # Match the Swift Codable contract: songId is Int?, while IDs/hash/mids are String?.
     raw_id=meta.get("songId")
     if not isinstance(raw_id,bool) and isinstance(raw_id,(str,int)):
@@ -70,8 +72,18 @@ def search(source, keyword, page=1, limit=50):
 
 def playlist_search(source, keyword, limit=50):
     rows=list_rows(request("songlistSearch",source,keyword=keyword,page=1,limit=limit))
-    return [dict(source=source,sourceID=str(r["id"]),name=r["name"],
-                 artworkURL=artwork(r.get("img")),trackCount=r.get("total")) for r in rows[:limit]]
+    out=[]
+    for r in rows[:limit]:
+        if not r.get("id") or not isinstance(r.get("name"),str) or not r["name"].strip():continue
+        count=r.get("total")
+        try: count=int(count) if not isinstance(count,bool) and isinstance(count,(str,int)) else None
+        except ValueError: count=None
+        if count is not None and count<0:count=None
+        out.append(dict(source=source,sourceID=str(r["id"]),name=r["name"],
+            artworkURL=artwork(r.get("img")),trackCount=count,
+            creator=r.get("author") if isinstance(r.get("author"),str) else None,
+            description=r.get("desc") if isinstance(r.get("desc"),str) else None))
+    return out
 
 def collection(source, action, identity, date=""):
     output=[]; signatures=set(); total=None
