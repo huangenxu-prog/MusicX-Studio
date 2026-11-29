@@ -290,6 +290,61 @@ struct MXLightHome<Published: View>: View {
                             }
                         }
                     }.padding(.horizontal, 18)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 9) {
+                            ForEach(["驾车", "通勤", "专注", "放松", "睡前"], id: \.self) { title in
+                                Button(title) { onScene(title) }
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Color.black)
+                                    .padding(.horizontal, 17).frame(height: 40)
+                                    .background(Color.gray.opacity(0.10), in: Capsule())
+                            }
+                        }.padding(.horizontal, 18)
+                    }
+                VStack(alignment: .leading, spacing: 13) {
+                    MXLightSectionTitle(title: "精选专辑")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(Array(albums.prefix(8).enumerated()), id: \.element.id) { i, song in
+                                Button { onAlbum(song.album, song.artist) } label: {
+                                    VStack(alignment: .leading, spacing: 7) {
+                                        MXLightArtwork(url: song.artworkURL, size: 142, variant: i)
+                                        Text(song.album)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundStyle(MXLight.ink).lineLimit(1)
+                                        Text(song.artist).font(.system(size: 12))
+                                            .foregroundStyle(MXLight.muted).lineLimit(1)
+                                    }
+                                    .frame(width: 142, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 18)
+
+                VStack(alignment: .leading, spacing: 13) {
+                    MXLightSectionTitle(title: "热门歌手")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 16) {
+                            ForEach(Array(artists.prefix(9).enumerated()), id: \.element.id) { i, track in
+                                Button { onArtist(track.artist) } label: {
+                                    VStack(spacing: 8) {
+                                        MXLightArtwork(url: track.artworkURL, size: 73, variant: i)
+                                            .clipShape(Circle())
+                                        Text(track.artist).font(.system(size: 13))
+                                            .foregroundStyle(MXLight.ink).lineLimit(1)
+                                    }
+                                    .frame(width: 73)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 18)
+
                     VStack(alignment: .leading, spacing: 12) {
                         MXStudioHomeTitle(title: "推荐歌单", onMore: onAllCollections)
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 14) {
