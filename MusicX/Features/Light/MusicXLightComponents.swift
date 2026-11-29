@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MusicX warm-light skin. The classic dark views and all playback/data services
 // remain separate; these components are presentation only.
@@ -252,190 +253,230 @@ struct MXLightHome<Published: View>: View {
         var seen = Set<String>()
         return songs.filter { !$0.artist.isEmpty && seen.insert($0.artist).inserted }
     }
-    private var dateText: String {
-        let date = Date()
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = "EEEE · M月d日"
-        return f.string(from: date)
-    }
-    private var greeting: String {
-        switch Calendar.current.component(.hour, from: Date()) {
-        case 0..<6: return "夜深了"
-        case 6..<12: return "早上好"
-        case 12..<18: return "下午好"
-        default: return "晚上好"
-        }
-    }
-
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(dateText)
-                            .font(.system(size: 12))
-                            .foregroundStyle(MXLight.muted)
-                        Text(greeting)
-                            .font(.system(size: 30, weight: .heavy))
-                            .foregroundStyle(MXLight.ink)
-                            .tracking(-0.5)
-                    }
+            VStack(alignment: .leading, spacing: 28) {
+                HStack(alignment: .top) {
+                    Text("首页").font(.system(size: 36, weight: .bold)).foregroundStyle(Color.black)
                     Spacer()
                     Button(action: onSettings) {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 23, weight: .regular))
-                            .foregroundStyle(MXLight.ink)
-                            .frame(width: 40, height: 40)
-                            .background(MXLight.cream, in: Circle())
-                    }
-                    .accessibilityLabel("设置")
-                }
-                .padding(.bottom, 22)
-
+                        Image(systemName: "gearshape").font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(Color.black).frame(width: 44, height: 44)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1))
+                    }.buttonStyle(.plain).accessibilityLabel("设置")
+                }.padding(.horizontal, 18)
                 if usesStudio {
                     published()
                 } else {
-                StudioRadioCard(title: "一键随心听", light: true) {
-                    if let id = songs.randomElement()?.id { onSong(id) }
-                }
-                .disabled(songs.isEmpty)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 9) {
-                        ForEach(["驾车", "通勤", "专注", "放松", "睡前"], id: \.self) { title in
-                            Button(title) { onScene(title) }
-                                .font(.system(size: 14))
-                                .foregroundStyle(MXLight.ink)
-                                .padding(.horizontal, 17)
-                                .frame(height: 40)
-                                .background(MXLight.cream, in: Capsule())
-                        }
-                    }
-                }
-                .padding(.top, 18)
-
-                HStack(spacing: 12) {
-                    promo("每日推荐", description: "30 首 · 每日更新",
-                          color: MXLight.ochre, text: MXLight.ink, action: onDaily)
-                    promo("排行榜", description: "热歌 · 飙升 · 新歌",
-                          color: MXLight.teal, text: .white, action: onCharts)
-                }
-                .padding(.top, 18)
-
-                VStack(alignment: .leading, spacing: 13) {
-                    MXLightSectionTitle(title: "新歌速递", onMore: onNew, moreLabel: "全部")
-                    if songs.isEmpty {
-                        ProgressView("正在加载新歌").tint(MXLight.teal)
-                            .frame(maxWidth: .infinity, minHeight: 64)
-                    } else {
-                        ForEach(Array(songs.prefix(5).enumerated()), id: \.element.id) { index, track in
-                            MXLightTrackRow(
-                                track: track, index: index,
-                                onPlay: { onSong(track.id) },
-                                onFavorite: { onFavorite(track.id) },
-                                favorite: isFavorite(track.id),
-                                isCurrent: track.id == currentTrackID,
-                                isPlaying: isPlaying
-                            )
-                        }
-                    }
-                }
-                .padding(.top, 26)
-
-                VStack(alignment: .leading, spacing: 13) {
-                    MXLightSectionTitle(title: "精选专辑")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(Array(albums.prefix(8).enumerated()), id: \.element.id) { i, song in
-                                Button { onAlbum(song.album, song.artist) } label: {
-                                    VStack(alignment: .leading, spacing: 7) {
-                                        MXLightArtwork(url: song.artworkURL, size: 142, variant: i)
-                                        Text(song.album)
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundStyle(MXLight.ink).lineLimit(1)
-                                        Text(song.artist).font(.system(size: 12))
-                                            .foregroundStyle(MXLight.muted).lineLimit(1)
-                                    }
-                                    .frame(width: 142, alignment: .leading)
-                                }
-                                .buttonStyle(.plain)
+                    MXStudioHomeHero(
+                        onDaily: onDaily, onDailyPlay: onDaily,
+                        onRadio: { if let id = songs.randomElement()?.id { onSong(id) } }
+                    )
+                    MXStudioHomeSongs(title: "新歌速递", songs: Array(songs.prefix(6)),
+                                      onMore: onNew, onSong: onSong)
+                    VStack(alignment: .leading, spacing: 12) {
+                        MXStudioHomeTitle(title: "排行榜", onMore: onCharts)
+                        HStack(spacing: 10) {
+                            ForEach(["热歌榜", "新歌榜", "飙升榜"], id: \.self) { name in
+                                Button(action: onCharts) {
+                                    HomeArtwork(name: name == "热歌榜" ? "chart_hot" : name == "新歌榜" ? "chart_new" : "chart_rising")
+                                        .aspectRatio(1, contentMode: .fit)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                                        .accessibilityLabel(name)
+                                }.buttonStyle(.plain)
                             }
                         }
-                    }
-                }
-                .padding(.top, 26)
-
-                VStack(alignment: .leading, spacing: 13) {
-                    MXLightSectionTitle(title: "热门歌手")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 16) {
-                            ForEach(Array(artists.prefix(9).enumerated()), id: \.element.id) { i, track in
-                                Button { onArtist(track.artist) } label: {
-                                    VStack(spacing: 8) {
-                                        MXLightArtwork(url: track.artworkURL, size: 73, variant: i)
-                                            .clipShape(Circle())
-                                        Text(track.artist).font(.system(size: 13))
-                                            .foregroundStyle(MXLight.ink).lineLimit(1)
-                                    }
-                                    .frame(width: 73)
-                                }
-                                .buttonStyle(.plain)
+                    }.padding(.horizontal, 18)
+                    VStack(alignment: .leading, spacing: 12) {
+                        MXStudioHomeTitle(title: "推荐歌单", onMore: onAllCollections)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 14) {
+                            ForEach(Array(collections.prefix(12).enumerated()), id: \.element.id) { index, item in
+                                Button { onCollection(item.id) } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        GeometryReader { proxy in
+                                            MXLightArtwork(url: item.artworkURL, size: proxy.size.width, variant: index)
+                                        }.aspectRatio(1, contentMode: .fit)
+                                        Text(item.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                    }.foregroundStyle(Color.black)
+                                }.buttonStyle(.plain)
                             }
                         }
-                    }
-                }
-                .padding(.top, 26)
-
-                VStack(alignment: .leading, spacing: 13) {
-                    MXLightSectionTitle(title: "推荐歌单", onMore: onAllCollections, moreLabel: "全部")
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
-                                       GridItem(.flexible(), spacing: 14)], spacing: 17) {
-                        ForEach(Array(collections.prefix(12).enumerated()), id: \.element.id) { i, item in
-                            Button { onCollection(item.id) } label: {
-                                VStack(alignment: .leading, spacing: 7) {
-                                    GeometryReader { proxy in
-                                        MXLightArtwork(url: item.artworkURL, size: proxy.size.width, variant: i)
-                                    }
-                                    .aspectRatio(1, contentMode: .fit)
-                                    Text(item.name).font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(MXLight.ink).lineLimit(2)
-                                    if let count = item.count {
-                                        Text("\(count) 首")
-                                            .font(.system(size: 12)).foregroundStyle(MXLight.muted)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.top, 26)
+                    }.padding(.horizontal, 18)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 14)
-            .padding(.bottom, 24)
+            .padding(.top, 16)
+            .padding(.bottom, 148)
         }
         .refreshable { await onRefresh() }
-        .background(MXLight.background)
+        .background(Color.white)
     }
+}
 
-    private func promo(_ title: String, description: String, color: Color,
-                       text: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(title).font(.system(size: 17, weight: .bold))
-                Text(description).font(.system(size: 11)).lineLimit(1)
+// Home-only presentation components. Real server artwork and existing actions remain authoritative.
+struct MXStudioHomeTitle: View {
+    let title: String
+    var subtitle: String? = nil
+    var onMore: (() -> Void)? = nil
+    var body: some View {
+        Button { onMore?() } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 22, weight: .bold)).foregroundStyle(Color.black)
+                    if let subtitle {
+                        Text(subtitle).font(.system(size: 13)).foregroundStyle(Color.gray)
+                    }
+                }
+                Spacer()
+                if onMore != nil {
+                    Image(systemName: "chevron.right").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.gray)
+                }
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(onMore == nil)
+    }
+}
+
+struct MXStudioHomeHero: View {
+    let onDaily: () -> Void
+    let onDailyPlay: () -> Void
+    let onRadio: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            MXStudioHomeTitle(title: "一键随心听", subtitle: "每日推荐", onMore: onDaily)
+                .padding(.horizontal, 18)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    card("每日推荐", subtitle: "为你精选的专属歌单", artwork: "daily_recommend",
+                         open: onDaily, play: onDailyPlay)
+                    card("随心听", subtitle: "发现更多好音乐", artwork: "home_hero",
+                         open: onRadio, play: onRadio)
+                }.padding(.horizontal, 18)
             }
-            .foregroundStyle(text)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 97)
-            .padding(.horizontal, 14)
-            .background(color, in: RoundedRectangle(cornerRadius: 18))
         }
-        .buttonStyle(.plain)
+    }
+    private func card(_ title: String, subtitle: String, artwork: String,
+                      open: @escaping () -> Void, play: @escaping () -> Void) -> some View {
+        let width = UIScreen.main.bounds.width * 0.65
+        let height = width * 0.91
+        return ZStack(alignment: .bottomTrailing) {
+            Button(action: open) {
+                ZStack(alignment: .bottomLeading) {
+                    HomeArtwork(name: artwork)
+                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(title).font(.system(size: 23, weight: .bold))
+                        Text(subtitle).font(.system(size: 13)).lineLimit(1)
+                    }.foregroundStyle(.white).padding(16).padding(.trailing, 32)
+                }.frame(width: width, height: height).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button(action: play) {
+                Image(systemName: "play.fill").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white).frame(width: 40, height: 40)
+                    .background(.white.opacity(0.32), in: Circle())
+            }.buttonStyle(.plain).padding(12).accessibilityLabel("播放" + title)
+        }.frame(width: width, height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct MXStudioHomeSongs: View {
+    let title: String
+    let songs: [MXLightTrack]
+    let onMore: () -> Void
+    let onSong: (Int) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MXStudioHomeTitle(title: title, onMore: onMore).padding(.horizontal, 18)
+            if songs.isEmpty {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 64)
+            } else {
+                let width = max(1, (UIScreen.main.bounds.width - 36 - 20) / 3)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(Array(songs.enumerated()), id: \.element.id) { index, track in
+                            Button { onSong(track.id) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    MXLightArtwork(url: track.artworkURL, size: width, variant: index)
+                                    Text(track.title).font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Color.black).lineLimit(1)
+                                    Text(track.artist).font(.system(size: 12))
+                                        .foregroundStyle(Color.gray).lineLimit(1)
+                                }.frame(width: width, alignment: .leading)
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal, 18)
+                }
+            }
+        }
+    }
+}
+
+struct MXStudioHomeChrome: View {
+    let selectedTab: String
+    let onTab: (String) -> Void
+    let now: MXLightTrack?
+    let isPlaying: Bool
+    let isResolving: Bool
+    let onPlayer: () -> Void
+    let onPlayPause: () -> Void
+    let onNext: () -> Void
+    var body: some View {
+        VStack(spacing: 8) {
+            if let now {
+                HStack(spacing: 8) {
+                    Button(action: onPlayer) {
+                        HStack(spacing: 9) {
+                            MXLightArtwork(url: now.artworkURL, size: 46)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(now.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                                Text(now.artist).font(.system(size: 13)).foregroundStyle(Color.gray).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Button(action: onPlayPause) {
+                        Group {
+                            if isResolving { ProgressView() }
+                            else { Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: 23, weight: .semibold)) }
+                        }.frame(width: 36, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel(isPlaying ? "暂停" : "播放")
+                    Button(action: onNext) {
+                        Image(systemName: "forward.fill").font(.system(size: 23, weight: .semibold))
+                            .frame(width: 36, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel("下一首")
+                }.foregroundStyle(Color.black)
+                    .padding(.horizontal, 15).frame(height: 62)
+                    .background { glass(Capsule()) }
+                    .padding(.horizontal, 12)
+            }
+            HStack {
+                HStack(spacing: 0) {
+                    tab("首页", symbol: "house.fill")
+                    tab("音乐库", symbol: "music.note.list")
+                }.frame(width: UIScreen.main.bounds.width * 0.59, height: 55)
+                    .background { glass(Capsule()) }
+                Spacer()
+                Button { onTab("搜索") } label: {
+                    Image(systemName: "magnifyingglass").font(.system(size: 25, weight: .medium))
+                        .foregroundStyle(Color.black).frame(width: 60, height: 55)
+                        .background { glass(Capsule()) }
+                }.buttonStyle(.plain).accessibilityLabel("搜索")
+            }.padding(.horizontal, 18)
+        }.padding(.bottom, 3)
+    }
+    private func tab(_ name: String, symbol: String) -> some View {
+        Button { onTab(name) } label: {
+            VStack(spacing: 2) {
+                Image(systemName: symbol).font(.system(size: 22, weight: .medium))
+                Text(name).font(.system(size: 11, weight: .medium))
+            }.foregroundStyle(selectedTab == name ? Color.blue : Color.black)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selectedTab == name ? .isSelected : [])
+    }
+    private func glass<S: Shape>(_ shape: S) -> some View {
+        shape.fill(.ultraThinMaterial)
+            .overlay(shape.stroke(.white.opacity(0.92), lineWidth: 1.2))
+            .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
     }
 }
 
