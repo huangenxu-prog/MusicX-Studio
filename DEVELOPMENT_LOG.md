@@ -60,3 +60,7 @@
 
 ## HD artwork phase 2
 - Part 2 upload confirmed byte-for-byte against local Git blob 25d8f034b253c61a40abc28dfa06c6525d63bb56 (372387 bytes). Four text-free scalable SVGs for favorites, shuffle, radio and discover. Installer validates both archives, disjoint replacement sets, manifests and remaining file inventory; 14 HD covers total, 13 legacy covers pending. Existing home hero already supplies its own SwiftUI text; no UI or playback changes. Build #167 succeeded before integration; next build pending.
+
+## HD artwork phase 3 — complete catalog
+- Verified the three local HD ZIP byte counts and Git blob hashes against test branch entries. Part 3: 13,928,550 bytes, blob 37f9d7ab51219f8fdab79db235f8b80b7be87d35. All ZIP CRCs checked locally; 18 SVGs retain vector representation and contain no SVG text nodes, 9 raster images decode successfully (minimum short edge 940px).
+- Install all 27 existing named cover sets, explicitly checking the exact expected catalog and retaining the original AppIcon. Home scene/category shelves add the same SwiftUI brand overlay to all replacement covers; immersive views use bare artwork. No layout, player, parser, API or server changes. Six phase-three illustrations are vector alternatives to photography. Build #169 passed prior to phase three; full catalog IPA build and device acceptance pending.

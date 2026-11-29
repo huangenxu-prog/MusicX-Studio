@@ -36,7 +36,6 @@ struct MXStudioCoverGrid: View {
     let onOpen: (MXStudioCover) -> Void
     var onMore: (() -> Void)? = nil
     var horizontal = false
-    private static let hdCoverNames: Set<String> = ["studio_scene_morning", "studio_scene_fitness", "studio_category_pop", "studio_category_classic", "studio_category_light", "studio_category_western"]
     var body: some View {
         if horizontal {
             MXStudioEditorialShelf(title: title, onMore: onMore) { width in
@@ -45,11 +44,10 @@ struct MXStudioCoverGrid: View {
                         MXStudioEditorialTile(title: cover.title, subtitle: "MusicX Studio", width: width) {
                             HomeArtwork(name: cover.asset)
                                 .overlay(alignment: .topTrailing) {
-                                    if Self.hdCoverNames.contains(cover.asset) {
-                                        Text("MusicX Studio").font(.system(size: 9, weight: .semibold))
-                                            .foregroundStyle(cover.asset == "studio_scene_morning" || cover.asset == "studio_category_light" ? Color.black.opacity(0.75) : .white)
-                                            .padding(8)
-                                    }
+                                    Text("MusicX Studio").font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(cover.asset == "studio_scene_morning" || cover.asset == "studio_category_light" ? Color.black.opacity(0.75) : .white)
+                                        .shadow(color: .black.opacity(0.25), radius: 2)
+                                        .padding(8)
                                 }
                         }
                     }.buttonStyle(.plain)

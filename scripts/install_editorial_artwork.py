@@ -11,6 +11,7 @@ base = Path("MusicX-Studio-EditorialAssets.zip")
 patches = [
     ("MusicX-Studio-HD-Assets-Part1.zip", "2e4da70375447a7393ad6be72515091db89d3b40", {"studio_chart_hot.imageset", "studio_chart_new.imageset", "studio_chart_rising.imageset", "studio_scene_morning.imageset", "studio_scene_fitness.imageset", "studio_category_pop.imageset", "studio_category_light.imageset", "studio_category_western.imageset", "studio_featured_daily.imageset", "studio_category_classic.imageset"}),
     ("MusicX-Studio-HD-Assets-Part2.zip", "25d8f034b253c61a40abc28dfa06c6525d63bb56", {"studio_featured_favorites.imageset", "studio_featured_shuffle.imageset", "studio_featured_radio.imageset", "studio_featured_discover.imageset"}),
+    ("MusicX-Studio-HD-Assets-Part3.zip", "37f9d7ab51219f8fdab79db235f8b80b7be87d35", {"studio_category_instrumental.imageset", "studio_category_rock.imageset", "studio_featured_chinese_hits.imageset", "studio_featured_instrumental.imageset", "studio_featured_memories.imageset", "studio_scene_coffee.imageset", "studio_scene_drive.imageset", "studio_scene_focus.imageset", "studio_scene_mountain.imageset", "studio_scene_rain.imageset", "studio_scene_reading.imageset", "studio_scene_seaside.imageset", "studio_scene_sleep.imageset"}),
 ]
 with zipfile.ZipFile(base) as z:
     assert z.testzip() is None
@@ -45,6 +46,10 @@ for name in installed:
     folder = root / name
     manifest = json.loads((folder / "Contents.json").read_text())
     assert {p.name for p in folder.iterdir()} == {"Contents.json"} | {row["filename"] for row in manifest["images"] if "filename" in row}
-assert len([p for p in root.iterdir() if p.is_dir()]) == 28
-assert len(installed) == 14
-print("Installed 14 verified HD replacements; 13 original covers and app icon retained.")
+expected_catalog = {"studio_featured_" + n + ".imageset" for n in "daily favorites shuffle memories chinese_hits radio instrumental discover".split()}
+expected_catalog |= {"studio_chart_" + n + ".imageset" for n in "hot new rising".split()}
+expected_catalog |= {"studio_scene_" + n + ".imageset" for n in "morning coffee reading seaside mountain rain sleep fitness focus drive".split()}
+expected_catalog |= {"studio_category_" + n + ".imageset" for n in "pop classic light instrumental rock western".split()}
+assert installed == expected_catalog and len(installed) == 27
+assert {p.name for p in root.iterdir() if p.is_dir()} == expected_catalog | {"AppIcon.appiconset"}
+print("Installed all 27 verified HD replacements; original app icon retained.")
