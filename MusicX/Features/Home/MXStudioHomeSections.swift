@@ -35,7 +35,19 @@ struct MXStudioCoverGrid: View {
     let covers: [MXStudioCover]
     let onOpen: (MXStudioCover) -> Void
     var onMore: (() -> Void)? = nil
+    var horizontal = false
     var body: some View {
+        if horizontal {
+            MXStudioEditorialShelf(title: title, onMore: onMore) { width in
+                ForEach(covers) { cover in
+                    Button { onOpen(cover) } label: {
+                        MXStudioEditorialTile(title: cover.title, subtitle: "MusicX Studio", width: width) {
+                            HomeArtwork(name: cover.asset)
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }
+        } else {
         VStack(alignment: .leading, spacing: 10) {
             MXStudioHomeTitle(title: title, onMore: onMore)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
@@ -55,6 +67,7 @@ struct MXStudioCoverGrid: View {
                 }
             }
         }.padding(.horizontal, 18)
+        }
     }
 }
 
@@ -76,45 +89,15 @@ struct MXStudioChartStrip: View {
     let onMore: () -> Void
     let onChart: (MXStudioChart, Bool) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            MXStudioHomeTitle(title: "排行榜", onMore: onMore)
-            HStack(spacing: 7) {
-                ForEach(MXStudioChart.allCases) { chart in
-                    ZStack(alignment: .bottomTrailing) {
-                        Button { onChart(chart, false) } label: {
-                            ZStack(alignment: .topLeading) {
-                                LinearGradient(colors: chart.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                                Canvas { ctx, size in
-                                    for i in 0..<2 {
-                                        let offset = CGFloat(i) * 13
-                                        var p = Path()
-                                        p.move(to: CGPoint(x: 0, y: size.height * 0.74 + offset))
-                                        p.addCurve(to: CGPoint(x: size.width, y: size.height * 0.38 + offset),
-                                                   control1: CGPoint(x: size.width * 0.43, y: size.height * 0.35 + offset),
-                                                   control2: CGPoint(x: size.width * 0.50, y: size.height * 0.96 + offset))
-                                        p.addLine(to: CGPoint(x: size.width, y: size.height))
-                                        p.addLine(to: CGPoint(x: 0, y: size.height))
-                                        p.closeSubpath()
-                                        ctx.fill(p, with: .linearGradient(Gradient(colors: [.white.opacity(0.30), .white.opacity(0.04)]),
-                                                                           startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
-                                    }
-                                }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(chart.title).font(.system(size: 17, weight: .bold))
-                                    Text(chart.subtitle).font(.system(size: 9, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
-                                }.foregroundStyle(.white).padding(10)
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        Button { onChart(chart, true) } label: {
-                            Image(systemName: "play.fill").font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white).frame(width: 24, height: 24)
-                                .background(.white.opacity(0.25), in: Circle())
-                        }.buttonStyle(.plain).padding(7).accessibilityLabel("播放" + chart.title)
-                    }.frame(maxWidth: .infinity).frame(height: 81)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
+        MXStudioEditorialShelf(title: "排行榜", onMore: onMore) { width in
+            ForEach(MXStudioChart.allCases) { chart in
+                Button { onChart(chart, false) } label: {
+                    MXStudioEditorialTile(title: chart.route, subtitle: chart.subtitle, width: width) {
+                        HomeArtwork(name: "studio_chart_" + chart.rawValue)
+                    }
+                }.buttonStyle(.plain)
             }
-        }.padding(.horizontal, 18)
+        }
     }
 }
 
@@ -122,23 +105,101 @@ struct MXStudioArtistStrip: View {
     let items: [StudioItem]
     let onOpen: (StudioItem) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            MXStudioHomeTitle(title: "热门歌手").padding(.horizontal, 18)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(items.prefix(12)) { artist in
-                        Button { onOpen(artist) } label: {
-                            VStack(spacing: 6) {
-                                AsyncImage(url: artist.artworkURL) { phase in
-                                    if let image = phase.image { image.resizable().scaledToFill() }
-                                    else { Circle().fill(Color(uiColor: .systemGray5)).overlay(Image(systemName: "person.fill").foregroundStyle(.secondary)) }
-                                }.frame(width: 72, height: 72).clipShape(Circle())
-                                Text(artist.title).font(.system(size: 12)).lineLimit(1)
-                            }.frame(width: 76).foregroundStyle(.primary)
-                        }.buttonStyle(.plain)
+        MXStudioEditorialShelf(title: "艺人代表作") { width in
+            ForEach(items.prefix(12)) { artist in
+                Button { onOpen(artist) } label: {
+                    MXStudioEditorialTile(title: artist.title, subtitle: "代表作品", width: width) {
+                        MXStudioRemoteCover(url: artist.artworkURL, symbol: "person.fill")
                     }
-                }.padding(.horizontal, 18)
+                }.buttonStyle(.plain)
             }
         }
     }
+}
+
+enum MXStudioEditorialMetrics {
+    static var heroWidth: CGFloat { UIScreen.main.bounds.width * (434.0 / 709.0) }
+    static var squareWidth: CGFloat { UIScreen.main.bounds.width * (283.0 / 709.0) }
+    static let inset: CGFloat = 20
+    static let spacing: CGFloat = 12
+}
+
+struct MXStudioEditorialShelf<Content: View>: View {
+    let title: String
+    var onMore: (() -> Void)? = nil
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            MXStudioHomeTitle(title: title, onMore: onMore)
+                .padding(.horizontal, MXStudioEditorialMetrics.inset)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: MXStudioEditorialMetrics.spacing) {
+                    content(MXStudioEditorialMetrics.squareWidth)
+                }
+                .padding(.horizontal, MXStudioEditorialMetrics.inset)
+            }
+        }
+    }
+}
+
+struct MXStudioEditorialTile<Cover: View>: View {
+    let title: String
+    let subtitle: String
+    let width: CGFloat
+    @ViewBuilder let cover: () -> Cover
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            cover()
+                .frame(width: width, height: width)
+                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .padding(.bottom, 3)
+            Text(title).font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.black).lineLimit(1)
+            Text(subtitle).font(.system(size: 13))
+                .foregroundStyle(.gray).lineLimit(1)
+        }.frame(width: width, alignment: .leading)
+    }
+}
+
+struct MXStudioRemoteCover: View {
+    let url: URL?
+    var symbol = "music.note"
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            if let image = phase.image { image.resizable().scaledToFill() }
+            else {
+                Color(uiColor: .systemGray5)
+                    .overlay(Image(systemName: symbol).font(.system(size: 32)).foregroundStyle(.secondary))
+            }
+        }
+    }
+}
+
+enum MXStudioFeatured: String, CaseIterable, Identifiable {
+    case daily, favorites, shuffle, memories, chinese_hits, radio, instrumental, discover
+    var id: String { rawValue }
+    var asset: String { "studio_featured_" + rawValue }
+    var title: String { switch self {
+        case .daily: "每日推荐"
+        case .favorites: "我喜欢"
+        case .shuffle: "随心听"
+        case .memories: "时光回响"
+        case .chinese_hits: "华语金曲"
+        case .radio: "私人电台"
+        case .instrumental: "纯音乐时光"
+        case .discover: "发现好音乐"
+    } }
+    var subtitle: String { switch self {
+        case .daily: "每日更新，发现好音乐。"
+        case .favorites: "好音乐，总在心里。"
+        case .shuffle: "不必选择，让音乐自然流淌。"
+        case .memories: "重温那些曾经打动你的旋律。"
+        case .chinese_hits: "重温经典华语旋律。"
+        case .radio: "从熟悉的歌手出发，连续聆听。"
+        case .instrumental: "享受纯净的器乐旋律。"
+        case .discover: "遇见尚未听过的音乐。"
+    } }
 }

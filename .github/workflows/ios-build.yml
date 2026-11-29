@@ -51,24 +51,16 @@ jobs:
 
       - name: Install approved Studio 2.0 artwork
         run: |
-          test -s MusicX-Studio-HomeAssets.zip
-          unzip -oq MusicX-Studio-HomeAssets.zip -d MusicX/Assets.xcassets
-          rm -f MusicX/Assets.xcassets/AppIcon.appiconset/AppIcon.svg
-          test -s MusicX/Assets.xcassets/AppIcon.appiconset/AppIcon.png
-          test -s MusicX/Assets.xcassets/studio_home_vinyl.imageset/studio_home_vinyl.jpg
-          for name in morning coffee reading seaside mountain rain sleep fitness focus drive; do
-            test -s "MusicX/Assets.xcassets/studio_scene_${name}.imageset/studio_scene_${name}.jpg"
-          done
-          for name in pop classic light instrumental rock western; do
-            test -s "MusicX/Assets.xcassets/studio_category_${name}.imageset/studio_category_${name}.jpg"
-          done
-
-          test -s MusicX/Assets.xcassets/studio_home_favorites.imageset/studio_home_favorites.jpg
+          test -s MusicX-Studio-EditorialAssets.zip
+          unzip -tq MusicX-Studio-EditorialAssets.zip
+          unzip -oq MusicX-Studio-EditorialAssets.zip -d MusicX/Assets.xcassets
           python3 - <<'PYCODE'
           from pathlib import Path
           import json
           root = Path("MusicX/Assets.xcassets")
-          allowed = {"AppIcon.appiconset", "studio_home_vinyl.imageset", "studio_home_favorites.imageset"}
+          allowed = {"AppIcon.appiconset"}
+          allowed |= {"studio_featured_" + n + ".imageset" for n in "daily favorites shuffle memories chinese_hits radio instrumental discover".split()}
+          allowed |= {"studio_chart_" + n + ".imageset" for n in "hot new rising".split()}
           allowed |= {"studio_scene_" + n + ".imageset" for n in "morning coffee reading seaside mountain rain sleep fitness focus drive".split()}
           allowed |= {"studio_category_" + n + ".imageset" for n in "pop classic light instrumental rock western".split()}
           actual = {p.name for p in root.iterdir() if p.is_dir()}
@@ -76,8 +68,9 @@ jobs:
           for name in allowed:
               folder = root / name
               manifest = json.loads((folder / "Contents.json").read_text())
+              assert any("filename" in row for row in manifest["images"]), name
               assert all((folder / row["filename"]).is_file() for row in manifest["images"] if "filename" in row), name
-          print("Verified Studio-only artwork catalog:", len(actual), "sets")
+          print("Verified editorial-only artwork catalog:", len(actual), "sets")
           PYCODE
 
       - name: Generate Xcode project

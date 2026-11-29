@@ -754,7 +754,7 @@ struct ContentView: View {
         switch selectedTab {
         case .home:
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 38) {
                     HStack {
                         Text("首页").font(.system(size: 36, weight: .bold))
                         Spacer()
@@ -764,9 +764,9 @@ struct ContentView: View {
                                 .frame(width: 44, height: 44)
                                 .glassEffect(.regular, in: .circle)
                         }.buttonStyle(.plain).accessibilityLabel("设置")
-                    }.padding(.horizontal, 18)
+                    }.padding(.horizontal, MXStudioEditorialMetrics.inset)
                     studioHomeSections
-                }.padding(.top, 12).padding(.bottom, 18)
+                }.padding(.top, 12).padding(.bottom, 28)
             }
             .refreshable { await refreshGlobalCatalog() }
             .background(Color.white)
@@ -1061,36 +1061,66 @@ struct ContentView: View {
         } else { discoveryRoute = .chart(chart.route) }
     }
 
+    private func openStudioFeatured(_ item: MXStudioFeatured) {
+        let sections = studioFeed?.sections ?? []
+        let daily = sections.first { $0.type == "daily" }
+        let favorite = favoriteSongs.compactMap(\.onlineSong)
+        let recent = recentSongs.compactMap(\.onlineSong)
+        let suggested = sections.first { $0.type == "guess" }?.items.compactMap(\.song) ?? []
+        let fresh = sections.first { $0.type == "new" }?.items.compactMap(\.song) ?? []
+        let dailyTracks = daily?.items.compactMap(\.song) ?? []
+        func unique(_ tracks: [MusicSong]) -> [MusicSong] {
+            var seen = Set<String>()
+            return tracks.filter { seen.insert($0.source.rawValue + ":" + $0.id).inserted }
+        }
+        func local(_ tracks: [MusicSong]) {
+            guard let server = StudioServer(studioAddress) ?? StudioServer(StudioServer.defaultAddress) else { return }
+            pushLightRoute(.studio(StudioDestination(localID: "featured-" + item.id, title: item.title,
+                artwork: item.asset, tracks: Array(unique(tracks).prefix(100)), server: server)))
+        }
+        switch item {
+        case .daily:
+            if let daily, let server = StudioServer(studioAddress) {
+                pushLightRoute(.studio(StudioDestination(section: daily, server: server, localArtwork: item.asset)))
+            } else { pushLightRoute(.daily) }
+        case .favorites:
+            pushLightRoute(.featuredPick)
+        case .shuffle:
+            local(unique(favorite + recent + dailyTracks + suggested).shuffled())
+        case .memories:
+            local(recent)
+        case .chinese_hits:
+            pushLightRoute(.musicCategory(title: item.title, subtitle: "场景歌单", artwork: item.asset, keyword: "华语经典金曲"))
+        case .radio:
+            let artists = Set((favorite + recent).map { $0.artist.lowercased() })
+            let candidates = unique(suggested + dailyTracks + fresh)
+            let matched = candidates.filter { artists.contains($0.artist.lowercased()) }
+            local((matched.isEmpty ? candidates : matched).shuffled())
+        case .instrumental:
+            pushLightRoute(.musicCategory(title: item.title, subtitle: "场景歌单", artwork: item.asset, keyword: "纯音乐 钢琴"))
+        case .discover:
+            let known = Set((favorite + recent).map { $0.title.lowercased() + "|" + $0.artist.lowercased() })
+            local(unique(suggested + fresh + dailyTracks).filter {
+                !known.contains($0.title.lowercased() + "|" + $0.artist.lowercased())
+            })
+        }
+    }
+
     @ViewBuilder
     private var studioHomeSections: some View {
         let sections = studioFeed?.sections ?? []
-        let daily = sections.first { $0.type == "daily" }
         let new = sections.first { $0.type == "new" }
         let guess = sections.first { $0.type == "guess" }
         let artists = sections.first { $0.type == "artists" }
         let server = StudioServer(studioAddress)
         let newTracks = new?.items.compactMap(\.song) ?? []
         let guessTracks = guess?.items.compactMap(\.song) ?? []
-        MXStudioHomeHero(
-            onDaily: {
-                if let daily, let server { discoveryRoute = .studio(StudioDestination(section: daily, server: server)) }
-                else { discoveryRoute = .daily }
-            },
-            onDailyPlay: {
-                if let first = daily?.items.compactMap(\.song).first {
-                    playCollectionTrack(first, in: daily?.items.compactMap(\.song) ?? [])
-                } else { discoveryRoute = .daily }
-            },
-            onFavorites: { discoveryRoute = .featuredPick },
-            onFavoritesPlay: {
-                let queue = favoriteSongs.compactMap(\.onlineSong)
-                if let first = queue.first { playCollectionTrack(first, in: queue) }
-                else { discoveryRoute = .featuredPick }
-            }
-        )
+        MXStudioHomeHero(onOpen: openStudioFeatured)
         MXStudioChartStrip(onMore: { discoveryRoute = .charts }, onChart: studioChart)
+        MXStudioCoverGrid(title: "此刻心情", covers: MXStudioCover.scenes, onOpen: openStudioCover,
+                          onMore: { selectedTab = .playlists }, horizontal: true)
         MXStudioHomeSongs(title: "新歌速递",
-                          songs: Array(newTracks.prefix(6)).map { lightSong(appSong(from: $0)) },
+                          songs: Array(newTracks.prefix(12)).map { lightSong(appSong(from: $0)) },
                           onMore: {
                               if let new, let server { discoveryRoute = .studio(StudioDestination(section: new, server: server)) }
                               else { discoveryRoute = .newReleases }
@@ -1098,31 +1128,21 @@ struct ContentView: View {
                           onSong: { id in
                               if let song = newTracks.first(where: { stableSongID($0) == id }) { playCollectionTrack(song, in: newTracks) }
                           })
-        MXStudioCoverGrid(title: "推荐歌单", covers: MXStudioCover.scenes, onOpen: openStudioCover,
-                          onMore: { selectedTab = .playlists })
-        MXStudioCoverGrid(title: "音乐分类", covers: MXStudioCover.categories, onOpen: openStudioCover,
-                          onMore: { selectedTab = .playlists })
         if let artists, let server, !artists.items.isEmpty {
             MXStudioArtistStrip(items: artists.items) { item in
                 discoveryRoute = .studio(StudioDestination(item: item, server: server))
             }
         }
-        VStack(alignment: .leading, spacing: 10) {
-            MXStudioHomeTitle(title: "猜你喜欢", onMore: guess == nil || server == nil ? nil : {
-                if let guess, let server { discoveryRoute = .studio(StudioDestination(section: guess, server: server)) }
-            })
-            if guessTracks.isEmpty {
-                Text("暂无推荐歌曲").font(.system(size: 13)).foregroundStyle(.secondary)
-            } else {
-                ForEach(Array(guessTracks.prefix(3).enumerated()), id: \.element.id) { index, track in
-                    let song = appSong(from: track)
-                    MXLightTrackRow(track: lightSong(song), index: index,
-                                    onPlay: { playCollectionTrack(track, in: guessTracks) },
-                                    onFavorite: { toggleFavorite(song) }, favorite: favorites.contains(song.id),
-                                    isCurrent: currentSong?.id == song.id, isPlaying: playerStore.isPlaying)
-                }
-            }
-        }.padding(.horizontal, 18)
+        MXStudioCoverGrid(title: "音乐风格", covers: MXStudioCover.categories, onOpen: openStudioCover,
+                          onMore: { selectedTab = .playlists }, horizontal: true)
+        MXStudioHomeSongs(title: "为你推荐",
+                          songs: Array(guessTracks.prefix(12)).map { lightSong(appSong(from: $0)) },
+                          onMore: {
+                              if let guess, let server { discoveryRoute = .studio(StudioDestination(section: guess, server: server)) }
+                          },
+                          onSong: { id in
+                              if let song = guessTracks.first(where: { stableSongID($0) == id }) { playCollectionTrack(song, in: guessTracks) }
+                          })
     }
 
     @ViewBuilder

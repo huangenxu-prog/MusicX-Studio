@@ -79,6 +79,16 @@ struct MXReferenceDetail: View {
         }
     }
 
+    private var fixedArtwork: String? {
+        switch route {
+        case .studio(let dest): return dest.localArtwork
+        case .featuredPick: return "studio_featured_favorites"
+        case .daily: return "studio_featured_daily"
+        case .musicCategory(_, _, let artwork, _): return artwork.isEmpty ? nil : artwork
+        default: return nil
+        }
+    }
+
     private var headerCover: URL? {
         switch route {
         case .studio(let dest): dest.artwork ?? tracks.first?.artworkURL
@@ -192,7 +202,10 @@ struct MXReferenceDetail: View {
     private var playlistIntro: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack(alignment: .top, spacing: 18) {
-                if case .musicCategory(_, _, let artwork, _) = route, !artwork.isEmpty {
+                if let artwork = fixedArtwork {
+                    HomeArtwork(name: artwork).frame(width: 135, height: 135)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                } else if case .musicCategory(_, _, let artwork, _) = route, !artwork.isEmpty {
                     Image(artwork).resizable().scaledToFill().frame(width: 135, height: 135)
                         .clipped().clipShape(RoundedRectangle(cornerRadius: 12))
                 } else {

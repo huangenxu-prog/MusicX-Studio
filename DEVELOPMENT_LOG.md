@@ -40,3 +40,9 @@
 - Kept uploaded MusicX-Studio-HomeAssets.zip unchanged. The approved favorites sunrise image remains byte-identical, moved from daily_recommend to studio_home_favorites. No approved visual changes.
 - Remapped retired category assets to approved Studio covers, removed fake album artwork; missing imagery uses native placeholders. CI validates only 19 approved asset sets and reports IPA size.
 - No change to playback, API, data or server. test only; build triggered by commit; not yet verified on device.
+
+## Editorial home integration
+- Uploaded ZIP Git blob 0c67846792ddad4e9f48fe33fcacba11646e24b1, 1,999,331 bytes; local archive verified against the same Git hash.
+- Fixed home layout: 8 portrait 3:4 features at 434/709 screen width, all other shelves square at 283/709. 20pt inset, 12pt card gap, 38pt section gap. Approved section order, real remote song/artist artwork only; neutral missing-art placeholder.
+- Featured entry actions reuse real local history/favorites, server home feed and existing catalog. Radio is a finite artist-matched queue with feed fallback, not a continuous recommendation service. Discover excludes locally known titles/artists; no invented content. Immersive detail and scroll-collapsing chrome remain separate follow-up work.
+- Remove old ZIP and remaining old home images, validate only 28 editorial sets in CI. No server/playback engine changes. test branch only; compile/device validation pending.

@@ -23,8 +23,7 @@ jobs:
       - name: Prepare resources and generate Xcode project
         run: |
           brew install xcodegen
-          unzip -oq MusicX-Studio-HomeAssets.zip -d MusicX/Assets.xcassets
-          rm -f MusicX/Assets.xcassets/AppIcon.appiconset/AppIcon.svg
+          unzip -oq MusicX-Studio-EditorialAssets.zip -d MusicX/Assets.xcassets
           xcodegen generate
       - name: Exercise favorites and recent-play queues on iPhone simulator
         run: |

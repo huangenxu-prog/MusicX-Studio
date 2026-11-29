@@ -118,16 +118,18 @@ struct StudioDestination {
     let title: String
     let kind: String
     let artwork: URL?
+    let localArtwork: String?
     let tracks: [MusicSong]?
     let item: StudioItem?
     let server: StudioServer
 
-    init(section: StudioSection, server: StudioServer) {
+    init(section: StudioSection, server: StudioServer, localArtwork: String? = nil) {
         id = "section-" + section.id
         title = section.name
         kind = section.type
         tracks = section.items.compactMap(\.song)
         artwork = section.items.first?.artworkURL
+        self.localArtwork = localArtwork
         item = nil
         self.server = server
     }
@@ -138,7 +140,19 @@ struct StudioDestination {
         kind = item.kind
         tracks = item.tracks
         artwork = item.artworkURL
+        localArtwork = nil
         self.item = item
+        self.server = server
+    }
+
+    init(localID: String, title: String, artwork: String, tracks: [MusicSong], server: StudioServer) {
+        id = localID
+        self.title = title
+        kind = "playlist"
+        self.artwork = nil
+        localArtwork = artwork
+        self.tracks = tracks
+        item = nil
         self.server = server
     }
 

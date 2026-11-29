@@ -1,3 +1,3 @@
-# Studio 2.0 artwork
+# Studio editorial artwork
 
-The only shipped artwork is the approved Studio ZIP plus the existing approved favorites sunrise photo, renamed to studio_home_favorites. CI unpacks the ZIP into Assets.xcassets and validates an exact allowlist of 19 asset sets (18 photographs and one AppIcon). Missing album/track art uses native placeholders. Old asset-import workflows and legacy artwork are retired on test.
+The approved MusicX-Studio-EditorialAssets.zip is the sole bundled artwork source: 8 portrait featured covers, 3 chart covers, 10 mood covers, 6 category covers and 1 unchanged app icon. CI validates all 28 asset sets. Network album and artist covers are never bundled. Home uses 434/709 and 283/709 screen-width ratios. Previous asset archives are retired.

@@ -550,7 +550,7 @@ struct MusicDiscoveryPage: View {
 
     private var dailyHeader: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Image("studio_home_vinyl")
+            Image("studio_featured_daily")
                 .resizable()
                 .scaledToFill()
                 .frame(maxWidth: .infinity)
