@@ -23,7 +23,7 @@ def dump(obj):
 
 
 def defaults(kind, order):
-    return dict(id=kind, type=kind, name=TYPES[kind][0], position=order, count=6, enabled=True,
+    return dict(id=kind, type=kind, name=TYPES[kind][0], position=order, count=12 if kind=="artists" else 6, enabled=True,
                 platforms=(["wy","tx"] if kind=="daily" else PLATFORMS[:]), hours=12, mode="auto", choices=[])
 
 
