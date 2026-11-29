@@ -990,17 +990,6 @@ struct MXLightSettings: View {
     let onBackup: () -> Void
     let onRestore: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("musicx.playbackQuality") private var qualityRaw = MusicQuality.high.rawValue
-    @State private var showingLocalQuality = false
-
-    private var qualityName: String {
-        switch MusicQuality(rawValue: qualityRaw) ?? .high {
-        case .standard: return "偏好 128 kbps"
-        case .high: return "偏好 320 kbps"
-        case .lossless: return "无损"
-        case .hires: return "Hi-Res"
-        }
-    }
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -1021,15 +1010,6 @@ struct MXLightSettings: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Repeat mode lives on the player; playlist import lives in Music Library.
-                    // Keep quality here for changing it without an active song.
-                    sectionLabel("播放")
-                    card {
-                        row("音质选择", icon: "speaker.wave.2", hint: qualityName) {
-                            showingLocalQuality = true
-                        }
-                    }
-
                     sectionLabel("音乐数据")
                     card {
                         Menu {
@@ -1071,11 +1051,6 @@ struct MXLightSettings: View {
         }
         .background(MXLight.background.ignoresSafeArea())
         .preferredColorScheme(.light)
-        .sheet(isPresented: $showingLocalQuality) {
-            MXLightQualityPicker(selectedQualityRaw: $qualityRaw)
-                .presentationDetents([.height(405)])
-                .presentationDragIndicator(.hidden)
-        }
     }
 
     private func sectionLabel(_ text: String) -> some View {
