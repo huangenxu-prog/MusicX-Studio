@@ -50,6 +50,10 @@ final class Stub: URLProtocol {
         Stub.payload = Data(#"[{"source":"tx","sourceID":"original","title":"fixture","artist":"artist","songId":42,"strMediaMid":"real-media"}]"#.utf8)
         let full = try await api.request([MusicSong].self, operation:"playlist", platform:"tx", identity:"123", limit:100, refresh:true)
         precondition(full.count == 1 && full[0].songId == 42 && full[0].strMediaMid == "real-media")
+        // Real wire shape of official QQ metadata after server normalization.
+        let mixed = Data(#"[{"source":"wy","sourceID":"1","title":"first","artist":"artist","albumID":"99","duration":195},{"source":"tx","sourceID":"mid","title":"second","artist":"artist","songId":42,"albumMid":"album","strMediaMid":"media","duration":180}]"#.utf8)
+        let decoded = try JSONDecoder().decode([MusicSong].self, from: mixed)
+        precondition(decoded.count == 2 && decoded[1].songId == 42)
         let cached = await api.cached([MusicSong].self, operation:"playlist", platform:"tx", identity:"123", limit:100)
         precondition(cached == full)
         Stub.status = 503
