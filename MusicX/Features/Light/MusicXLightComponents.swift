@@ -38,90 +38,18 @@ struct MXLightCollection: Identifiable {
     var source: MusicSource? = nil
 }
 
-// The twelve fallback covers recreate the shapes in index.html (art c1...c12).
-// Actual QQ/NetEase cover images always take precedence over geometric art.
+/// Remote artwork with a shared, typed neutral placeholder.
 struct MXLightArtwork: View {
     let url: URL?
     var size: CGFloat = 54
     var variant: Int = 0
-
-    private var pattern: Int { ((variant % 12) + 12) % 12 + 1 }
-    private var base: Color {
-        switch pattern {
-        case 1, 6, 12: MXLight.teal
-        case 2, 8: MXLight.red
-        case 3, 10: MXLight.coal
-        case 4, 7: MXLight.ochre
-        case 5, 11: MXLight.pink
-        default: MXLight.cream
-        }
-    }
+    var kind: MXArtworkKind = .song
 
     var body: some View {
-        Group {
-            if let url {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        geometric
-                    }
-                }
-            } else {
-                geometric
-            }
-        }
-        .frame(width: size, height: size)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: max(7, size * 0.105),
-                                    style: .continuous))
-    }
-
-    private var geometric: some View {
-        GeometryReader { proxy in
-            let n = proxy.size.width
-            ZStack {
-                base
-                switch pattern {
-                case 1:
-                    Circle().fill(MXLight.ochre).frame(width: n * 0.63, height: n * 0.63)
-                case 2:
-                    Rectangle().fill(MXLight.background).frame(height: n / 3)
-                case 3:
-                    Circle().stroke(MXLight.ochre, lineWidth: max(3, n * 0.09))
-                        .frame(width: n * 0.55, height: n * 0.55)
-                case 4:
-                    Circle().fill(MXLight.teal).frame(width: n * 0.54)
-                        .offset(x: n * 0.41, y: n * 0.41)
-                case 5:
-                    Circle().fill(MXLight.red).frame(width: n * 0.42)
-                case 6:
-                    Circle().fill(MXLight.red).frame(width: n * 0.85)
-                        .offset(x: n * 0.51, y: -n * 0.46)
-                    Circle().fill(MXLight.ochre).frame(width: n * 0.60)
-                        .offset(x: -n * 0.51, y: n * 0.49)
-                case 7:
-                    Rectangle().fill(MXLight.pink).frame(height: n * 0.34)
-                case 8:
-                    Circle().stroke(MXLight.ochre, lineWidth: max(3, n * 0.09))
-                        .frame(width: n * 0.50)
-                case 9:
-                    Circle().fill(MXLight.teal).frame(width: n * 0.90)
-                        .offset(y: n * 0.48)
-                case 10:
-                    Rectangle().fill(MXLight.pink).frame(width: n * 0.36, height: n * 1.5)
-                        .rotationEffect(.degrees(45))
-                case 11:
-                    Circle().fill(MXLight.ochre).frame(width: n * 0.70)
-                        .offset(x: -n * 0.45, y: -n * 0.45)
-                default:
-                    Rectangle().fill(MXLight.cream).frame(width: n * 1.2, height: n * 0.32)
-                        .rotationEffect(.degrees(-24)).offset(y: n * 0.20)
-                }
-            }
-            .frame(width: n, height: n)
+        MXStudioRemoteCover(url: url, kind: kind, variant: variant)
+            .frame(width: size, height: size)
             .clipped()
-        }
+            .clipShape(RoundedRectangle(cornerRadius: max(7, size * 0.105), style: .continuous))
     }
 }
 
@@ -578,7 +506,7 @@ struct MXLightSearch: View {
                         ForEach(Array(artists.prefix(5).enumerated()), id: \.element.id) { i, track in
                             Button { onArtist(track.artist) } label: {
                                 HStack(spacing: 12) {
-                                    MXLightArtwork(url: track.artworkURL, size: 48, variant: i)
+                                    MXLightArtwork(url: nil, size: 48, variant: i, kind: .artist)
                                         .clipShape(Circle())
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(track.artist).font(.system(size: 15, weight: .semibold))
@@ -599,7 +527,7 @@ struct MXLightSearch: View {
                                 onAlbum(track.album, track.artist)
                             }) {
                                 HStack(spacing: 12) {
-                                    MXLightArtwork(url: track.artworkURL, size: 48, variant: i+3)
+                                    MXLightArtwork(url: track.artworkURL, size: 48, variant: i+3, kind: .album)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(track.album).font(.system(size: 15, weight: .semibold))
                                             .foregroundStyle(Color.black).lineLimit(1)
@@ -619,7 +547,7 @@ struct MXLightSearch: View {
                                 onPlaylist(item.id)
                             }) {
                                 HStack(spacing: 12) {
-                                    MXLightArtwork(url: item.artworkURL, size: 48, variant: i)
+                                    MXLightArtwork(url: item.artworkURL, size: 48, variant: i, kind: .playlist)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.name).font(.system(size: 15, weight: .semibold))
                                             .foregroundStyle(Color.black).lineLimit(1)
@@ -825,7 +753,7 @@ struct MXLightLibrary: View {
                                     VStack(alignment: .leading, spacing: 7) {
                                         GeometryReader { proxy in
                                             MXLightArtwork(url: item.artworkURL,
-                                                           size: proxy.size.width, variant: index)
+                                                           size: proxy.size.width, variant: index, kind: .playlist)
                                         }
                                         .aspectRatio(1, contentMode: .fit)
                                         Text(item.name)

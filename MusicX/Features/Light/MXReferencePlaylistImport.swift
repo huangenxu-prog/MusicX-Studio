@@ -24,16 +24,16 @@ struct MXReferencePlaylistImport: View {
                 Color.clear.frame(width: 40, height: 42)
                     .accessibilityHidden(true)
             }
-            .foregroundStyle(MXLight.ink)
+            .foregroundStyle(Color.black)
             .padding(.horizontal, 24)
             .padding(.top, 7)
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 22).fill(MXLight.teal)
+                        RoundedRectangle(cornerRadius: 22).fill(Color.blue)
                         Circle()
-                            .fill(MXLight.ochre)
+                            .fill(Color.white.opacity(0.20))
                             .frame(width: 113, height: 113)
                             .offset(x: 300, y: 37)
                         VStack(alignment: .leading, spacing: 12) {
@@ -55,36 +55,36 @@ struct MXReferencePlaylistImport: View {
                     Text("支持的来源")
                         .font(.system(size: 12))
                         .tracking(1.7)
-                        .foregroundStyle(MXLight.muted)
+                        .foregroundStyle(Color.gray)
                     HStack(spacing: 10) {
                         Text("QQ 音乐")
                             .padding(.horizontal, 17)
                             .frame(height: 40)
-                            .background(MXLight.ochre, in: Capsule())
+                            .background(Color.blue.opacity(0.20), in: Capsule())
                         Text("网易云音乐")
                             .padding(.horizontal, 17)
                             .frame(height: 40)
-                            .background(MXLight.lightTeal, in: Capsule())
+                            .background(Color(uiColor: .systemGray6), in: Capsule())
                     }
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(MXLight.ink)
+                    .foregroundStyle(Color.black)
                     .padding(.top, 11)
 
                     Text("歌单分享链接")
                         .font(.system(size: 15, weight: .bold))
                         .tracking(1.6)
-                        .foregroundStyle(MXLight.headingMuted)
+                        .foregroundStyle(Color.gray)
                         .padding(.top, 27)
                         .padding(.bottom, 13)
 
                     HStack(spacing: 12) {
                         Image(systemName: "square.and.arrow.down")
-                            .foregroundStyle(MXLight.ink)
+                            .foregroundStyle(Color.black)
                         TextField("", text: $shareLink,
                             prompt: Text("粘贴歌单分享链接…")
-                                .foregroundColor(MXLight.muted))
+                                .foregroundColor(Color.gray))
                             .font(.system(size: 14))
-                            .foregroundStyle(MXLight.ink)
+                            .foregroundStyle(Color.black)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
                     }
@@ -92,11 +92,11 @@ struct MXReferencePlaylistImport: View {
                     .frame(height: 55)
                     .background(.white, in: RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14)
-                        .stroke(MXLight.line, lineWidth: 1))
+                        .stroke(Color.gray.opacity(0.22), lineWidth: 1))
 
                     Text("仅支持公开歌单分享链接，导入后以本地列表方式保存。")
                         .font(.system(size: 12))
-                        .foregroundStyle(MXLight.muted)
+                        .foregroundStyle(Color.gray)
                         .padding(.top, 11)
                         .padding(.bottom, 19)
 
@@ -109,51 +109,53 @@ struct MXReferencePlaylistImport: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 45)
-                        .background(MXLight.red, in: Capsule())
+                        .background(Color.blue, in: Capsule())
                     }
                     .disabled(shareLink.isEmpty || isLoading)
 
                     if let errorText {
                         Text(errorText)
                             .font(.system(size: 12))
-                            .foregroundStyle(MXLight.red)
+                            .foregroundStyle(Color.blue)
                             .padding(.top, 10)
                     }
 
                     Text("导入预览")
                         .font(.system(size: 15, weight: .bold))
                         .tracking(1.7)
-                        .foregroundStyle(MXLight.headingMuted)
+                        .foregroundStyle(Color.gray)
                         .padding(.top, 27)
                         .padding(.bottom, 13)
 
                     if let preview {
                         HStack(spacing: 13) {
-                            MXLightArtwork(url: preview.artworkURL, size: 62, variant: 3)
+                            MXLightArtwork(url: preview.artworkURL, size: 62, variant: 3, kind: .playlist)
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(preview.name)
                                     .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(MXLight.ink).lineLimit(2)
-                                Text("\(preview.source?.displayName ?? "歌单") · \(preview.count ?? 0) 首")
-                                    .font(.system(size: 12)).foregroundStyle(MXLight.muted)
+                                    .foregroundStyle(Color.black).lineLimit(2)
+                                HStack(spacing: 5) {
+                                    MXStudioSourceMark(source: preview.source)
+                                    Text("\(preview.count ?? 0) 首").font(.system(size: 12)).foregroundStyle(Color.gray)
+                                }
                             }
                             Spacer()
                             Image(systemName: "checkmark")
-                                .foregroundStyle(MXLight.ink)
+                                .foregroundStyle(Color.black)
                         }
                         .padding(15)
-                        .background(MXLight.paper, in: RoundedRectangle(cornerRadius: 18))
+                        .background(Color(uiColor: .systemGray6), in: RoundedRectangle(cornerRadius: 18))
                         Button("保存到我的歌单", action: onSave)
                             .font(.system(size: 14))
-                            .foregroundStyle(MXLight.ink)
+                            .foregroundStyle(Color.black)
                             .frame(maxWidth: .infinity)
                             .frame(height: 43)
-                            .background(MXLight.cream, in: Capsule())
+                            .background(Color(uiColor: .systemGray6), in: Capsule())
                             .padding(.top, 17)
                     } else {
                         Text("解析成功后将在这里显示歌单名称及歌曲数量")
                             .font(.system(size: 12))
-                            .foregroundStyle(MXLight.muted)
+                            .foregroundStyle(Color.gray)
                             .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
                     }
 
@@ -163,7 +165,7 @@ struct MXReferencePlaylistImport: View {
                 .padding(.bottom, 28)
             }
         }
-        .background(MXLight.background.ignoresSafeArea())
+        .background(Color.white.ignoresSafeArea())
         .preferredColorScheme(.light)
     }
 }

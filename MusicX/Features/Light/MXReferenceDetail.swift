@@ -15,6 +15,7 @@ struct MXReferenceDetail: View {
     let currentTrackID: Int?
     let isPlaying: Bool
     var onChromeScroll: (Bool) -> Void = { _ in }
+    var onArtistImmersion: (Bool) -> Void = { _ in }
 
     @State private var tracks: [MusicSong] = []
     @State private var playlists: [MusicPlaylist] = []
@@ -24,6 +25,9 @@ struct MXReferenceDetail: View {
     @State private var immersiveImage: UIImage?
     @State private var immersiveColor = Color(red: 0.12, green: 0.16, blue: 0.22)
     @State private var descriptionExpanded = false
+    @State private var artistImage: UIImage?
+    @State private var artistShortSide: Int = 0
+    @State private var relatedArtistPlaylists: [MusicPlaylist] = []
 
     static func usesImmersive(_ route: MusicDiscoveryRoute) -> Bool {
         switch route {
@@ -34,7 +38,7 @@ struct MXReferenceDetail: View {
         }
     }
 
-    private var isImmersive: Bool { Self.usesImmersive(route) }
+    private var isImmersive: Bool { Self.usesImmersive(route) || (isArtist && artistShortSide >= 1000 && artistImage != nil) }
 
     private var isArtist: Bool {
         if case .studio(let dest) = route { return dest.kind == "artist" }
@@ -132,6 +136,16 @@ struct MXReferenceDetail: View {
             else { standardPage }
         }
         .task(id: route.id) { await load() }
+        .task(id: route.id) {
+            guard isArtist else { return }
+            await loadArtistArtwork()
+        }
+        .task(id: route.id) {
+            guard isArtist else { return }
+            let found = (try? await MusicCatalogSearchEngine().searchPlaylists(keyword: contentTitle, count: 18)) ?? []
+            guard !Task.isCancelled else { return }
+            relatedArtistPlaylists = found.filter { $0.name.localizedCaseInsensitiveContains(contentTitle) }
+        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 24, coordinateSpace: .global)
                 .onEnded { gesture in
@@ -181,6 +195,7 @@ struct MXReferenceDetail: View {
                     } else if !tracks.isEmpty {
                         songListSection
                     }
+                    if isArtist { artistCollections(dark: false) }
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 18)
@@ -206,7 +221,7 @@ struct MXReferenceDetail: View {
             immersiveColor.ignoresSafeArea()
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
-                    immersiveHeader
+                    if isArtist { immersiveArtistHeader } else { immersiveHeader }
                     if let description = immersiveDescription {
                         Button { descriptionExpanded.toggle() } label: {
                             VStack(alignment: .leading, spacing: 5) {
@@ -232,11 +247,19 @@ struct MXReferenceDetail: View {
                                 .buttonStyle(.bordered).tint(.white)
                         }.frame(maxWidth: .infinity).padding(20)
                     }
+                    if isArtist {
+                        HStack {
+                            Text("热门歌曲").font(.system(size: 23, weight: .bold))
+                            Spacer()
+                            Text("共 \(tracks.count) 首").font(.system(size: 12)).foregroundStyle(.white.opacity(0.65))
+                        }.foregroundStyle(.white).padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 8)
+                    }
                     LazyVStack(spacing: 0) {
                         ForEach(Array(tracks.enumerated()), id: \.offset) { _, song in
                             immersiveTrack(song)
                         }
                     }.padding(.horizontal, 20)
+                    if isArtist { artistCollections(dark: true).padding(.horizontal, 20) }
                 }.padding(.bottom, 160)
             }
             .ignoresSafeArea(edges: .top)
@@ -250,7 +273,7 @@ struct MXReferenceDetail: View {
             immersiveNavigation
         }
         .environment(\.colorScheme, .dark)
-        .task(id: artworkKey) { await loadImmersiveArtwork() }
+        .task(id: artworkKey) { if !isArtist { await loadImmersiveArtwork() } }
         .onAppear { onChromeScroll(false) }
     }
 
@@ -264,10 +287,7 @@ struct MXReferenceDetail: View {
                     } else if let immersiveImage {
                         Image(uiImage: immersiveImage).resizable().interpolation(.high).scaledToFill()
                     } else {
-                        immersiveColor.overlay {
-                            Image(systemName: "music.note").font(.system(size: 90, weight: .ultraLight))
-                                .foregroundStyle(.white.opacity(0.24))
-                        }
+                        MXStudioPlaceholder(kind: .playlist, variant: 1)
                     }
                 }.frame(width: width, height: width * 1.02).clipped()
                 LinearGradient(stops: [
@@ -402,6 +422,10 @@ struct MXReferenceDetail: View {
         } else { image = nil }
         guard !Task.isCancelled, let image else { return }
         immersiveImage = image
+        updateImmersiveColor(image)
+    }
+
+    private func updateImmersiveColor(_ image: UIImage) {
         if let input = CIImage(image: image) {
             let filter = CIFilter.areaAverage()
             filter.inputImage = input
@@ -466,7 +490,7 @@ struct MXReferenceDetail: View {
                     Image(artwork).resizable().scaledToFill().frame(width: 135, height: 135)
                         .clipped().clipShape(RoundedRectangle(cornerRadius: 12))
                 } else {
-                    MXLightArtwork(url: headerCover, size: 135, variant: 0)
+                    MXLightArtwork(url: headerCover, size: 135, variant: 0, kind: .playlist)
                         .shadow(color: MXLight.shadow, radius: 12, y: 5)
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -498,7 +522,7 @@ struct MXReferenceDetail: View {
 
     private var albumIntro: some View {
         VStack(spacing: 12) {
-            MXLightArtwork(url: headerCover, size: 224, variant: 3)
+            MXLightArtwork(url: headerCover, size: 224, variant: 3, kind: .album)
                 .shadow(color: MXLight.shadow, radius: 14, y: 7)
                 .padding(.top, 4)
             Text(contentTitle)
@@ -539,28 +563,171 @@ struct MXReferenceDetail: View {
 
     private var artistIntro: some View {
         VStack(spacing: 12) {
-            MXLightArtwork(url: headerCover, size: 148, variant: 0)
-                .clipShape(Circle())
-                .shadow(color: MXLight.shadow, radius: 12, y: 6)
-                .padding(.top, 6)
-            Text(contentTitle)
-                .font(.system(size: 27, weight: .bold))
-                .foregroundStyle(MXLight.ink)
-            Text("歌手 · \(tracks.count) 首相关歌曲")
-                .font(.system(size: 13))
-                .foregroundStyle(MXLight.muted)
-            Button {
-                if let first = tracks.first { onPlay(first, tracks) }
-            } label: {
-                Label("播放热门", systemImage: "play.fill")
-                    .padding(.horizontal, 17)
+            Group {
+                if let artistImage {
+                    Image(uiImage: artistImage).resizable().interpolation(.high).scaledToFill()
+                } else {
+                    MXStudioPlaceholder(kind: .artist)
+                }
             }
-            .buttonStyle(MXReferencePill(isPrimary: true))
-            .fixedSize(horizontal: true, vertical: false)
-            .disabled(tracks.isEmpty)
+            .frame(width: artistShortSide >= 400 ? 148 : 104, height: artistShortSide >= 400 ? 148 : 104)
+            .clipShape(Circle())
+            .padding(.top, 6)
+            Text(contentTitle).font(.system(size: 30, weight: .bold)).foregroundStyle(.black)
+            Text("歌手 · \(tracks.count) 首相关歌曲")
+                .font(.system(size: 13)).foregroundStyle(.gray)
+            artistActions(dark: false)
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, 12)
+    }
+
+    private var immersiveArtistHeader: some View {
+        let width = UIScreen.main.bounds.width
+        return VStack(spacing: 12) {
+            ZStack(alignment: .bottom) {
+                if let artistImage {
+                    Image(uiImage: artistImage).resizable().interpolation(.high).scaledToFill()
+                        .frame(width: width, height: width * 1.08).clipped()
+                }
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .clear, location: 0.42),
+                    .init(color: immersiveColor.opacity(0.45), location: 0.72),
+                    .init(color: immersiveColor, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                VStack(spacing: 6) {
+                    Text(contentTitle).font(.system(size: 34, weight: .bold))
+                        .multilineTextAlignment(.center).foregroundStyle(.white)
+                    Text("\(tracks.count) 首相关歌曲")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.70))
+                }.padding(.horizontal, 20).padding(.bottom, 12)
+            }.frame(width: width, height: width * 1.08).clipped()
+            artistActions(dark: true)
+        }.padding(.bottom, 12)
+    }
+
+    private func artistActions(dark: Bool) -> some View {
+        HStack(spacing: 22) {
+            Button {
+                if let first = tracks.first { onPlay(first, tracks) }
+            } label: {
+                Image(systemName: "play.fill").font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(dark ? immersiveColor : .white)
+                    .frame(width: 70, height: 70)
+                    .background(dark ? Color.white : Color.blue, in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("播放全部")
+            Button {
+                let shuffled = tracks.shuffled()
+                if let first = shuffled.first { onPlay(first, shuffled) }
+            } label: {
+                Image(systemName: "shuffle").font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(dark ? Color.white : Color.blue)
+                    .frame(width: 50, height: 50)
+                    .background(dark ? Color.white.opacity(0.14) : Color.blue.opacity(0.09), in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("随机播放")
+        }.disabled(tracks.isEmpty).opacity(tracks.isEmpty ? 0.55 : 1)
+    }
+
+    private struct ArtistAlbum: Identifiable {
+        let title: String
+        let artist: String
+        let artwork: URL?
+        var id: String { title + "|" + artist }
+    }
+
+    private var artistAlbums: [ArtistAlbum] {
+        var seen = Set<String>()
+        return tracks.compactMap { song in
+            guard let name = song.album?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty else { return nil }
+            let album = ArtistAlbum(title: name, artist: contentTitle, artwork: song.artworkURL)
+            return seen.insert(name.lowercased()).inserted ? album : nil
+        }
+    }
+
+    @ViewBuilder private func artistCollections(dark: Bool) -> some View {
+        let foreground = dark ? Color.white : Color.black
+        let secondary = dark ? Color.white.opacity(0.66) : Color.gray
+        VStack(alignment: .leading, spacing: 24) {
+            if !artistAlbums.isEmpty {
+                Text("专辑").font(.system(size: 23, weight: .bold)).foregroundStyle(foreground)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(artistAlbums) { album in
+                            Button { onOpen(.album(title: album.title, artist: album.artist)) } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    MXStudioRemoteCover(url: album.artwork, kind: .album)
+                                        .frame(width: 146, height: 146).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    Text(album.title).font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(foreground).lineLimit(1)
+                                    Text("专辑").font(.system(size: 12)).foregroundStyle(secondary)
+                                }.frame(width: 146, alignment: .leading)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            if !relatedArtistPlaylists.isEmpty {
+                Text("相关歌单").font(.system(size: 23, weight: .bold)).foregroundStyle(foreground)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(relatedArtistPlaylists) { playlist in
+                            Button { onOpen(.playlistByID(playlist)) } label: {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    MXStudioRemoteCover(url: playlist.artworkURL, kind: .playlist)
+                                        .frame(width: 146, height: 146).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    Text(playlist.name).font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(foreground).lineLimit(2)
+                                    MXStudioSourceMark(source: playlist.source, tint: secondary)
+                                }.frame(width: 146, alignment: .leading)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }.padding(.top, 30)
+    }
+
+    @MainActor private func loadArtistArtwork() async {
+        var candidates: [URL] = []
+        if case .studio(let dest) = route, let url = dest.artwork {
+            // Only try a larger rendition for the existing Kugou size template.
+            if url.host?.contains("kugou") == true, url.path.contains("/240/"),
+               let large = URL(string: url.absoluteString.replacingOccurrences(of: "/240/", with: "/1000/")) {
+                candidates.append(large)
+            }
+            candidates.append(url)
+        }
+        if let url = try? await NetEaseNativeAPIClient().studioArtistArtwork(name: contentTitle) {
+            if var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                var query = (parts.queryItems ?? []).filter { $0.name != "param" }
+                query.append(URLQueryItem(name: "param", value: "1200y1200"))
+                parts.queryItems = query
+                if let large = parts.url { candidates.append(large) }
+            }
+            candidates.append(url)
+        }
+        var best: UIImage?
+        var bestSide = 0
+        for url in candidates {
+            guard !Task.isCancelled else { return }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 8
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let image = UIImage(data: data), let pixels = image.cgImage else { continue }
+            let side = min(pixels.width, pixels.height)
+            if side > bestSide { best = image; bestSide = side }
+            if side >= 1000 { break }
+        }
+        guard !Task.isCancelled else { return }
+        artistImage = best
+        artistShortSide = bestSide
+        if bestSide >= 1000, let best { updateImmersiveColor(best) }
+        onArtistImmersion(bestSide >= 1000 && best != nil)
     }
 
     private var dailyIntro: some View {
@@ -664,7 +831,7 @@ struct MXReferenceDetail: View {
                      isDaily ? "今日歌曲" : isCharts ? chart + " TOP 50" : "歌曲列表")
                     .font(.system(size: 15, weight: .bold))
                     .tracking(1.6)
-                    .foregroundStyle(MXLight.headingMuted)
+                    .foregroundStyle(isArtist ? Color.black : MXLight.headingMuted)
                 Spacer()
                 Text("共 \(tracks.count) 首")
                     .font(.system(size: 12)).foregroundStyle(MXLight.muted)
@@ -674,7 +841,7 @@ struct MXReferenceDetail: View {
                 HStack(spacing: 8) {
                     Text("\(index + 1)")
                         .font(.system(size: 13, weight: index < 3 ? .bold : .regular))
-                        .foregroundStyle(index < 3 ? MXLight.red : MXLight.muted)
+                        .foregroundStyle(index < 3 ? (isArtist ? Color.blue : MXLight.red) : MXLight.muted)
                         .frame(width: 18)
                     MXLightTrackRow(
                         track: MXLightTrack(
@@ -687,7 +854,7 @@ struct MXReferenceDetail: View {
                         onFavorite: { onFavorite(song) },
                         favorite: isFavorite(song),
                         isCurrent: stableID(song) == currentTrackID,
-                        isPlaying: isPlaying
+                        isPlaying: isPlaying, studioPalette: isArtist
                     )
                 }
             }
@@ -703,7 +870,7 @@ struct MXReferenceDetail: View {
                     VStack(alignment: .leading, spacing: 7) {
                         GeometryReader { proxy in
                             MXLightArtwork(url: playlist.artworkURL,
-                                           size: proxy.size.width, variant: index)
+                                           size: proxy.size.width, variant: index, kind: .playlist)
                         }
                         .aspectRatio(1, contentMode: .fit)
                         Text(playlist.name)
@@ -798,6 +965,10 @@ struct MXReferenceDetail: View {
                     tracks = try await catalog.search(
                         keyword: keyword, source: .netease, count: 50)
                 }
+            }
+            if isArtist {
+                var seen = Set<String>()
+                tracks = Array(tracks.filter { seen.insert($0.id).inserted }.prefix(30))
             }
             if tracks.isEmpty && playlists.isEmpty && errorText == nil {
                 errorText = "暂无可展示内容，请稍后重试"

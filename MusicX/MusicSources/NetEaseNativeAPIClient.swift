@@ -279,6 +279,21 @@ struct NetEaseNativeAPIClient {
 
     // MARK: - Native playlists
 
+    /// Match an actual artist entity, not a song's album art.
+    func studioArtistArtwork(name: String) async throws -> URL? {
+        let data = try await requestEAPI(path: "/cloudsearch/pc",
+            payload: ["s": name, "type": 100, "limit": 12, "offset": 0, "total": true])
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let result = root["result"] as? [String: Any],
+              let rows = result["artists"] as? [[String: Any]] else { return nil }
+        let target = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = rows.first(where: {
+            ($0["name"] as? String)?.localizedCaseInsensitiveCompare(target) == .orderedSame
+        }) else { return nil }
+        let raw = (match["picUrl"] as? String) ?? (match["img1v1Url"] as? String)
+        return raw.flatMap(URL.init(string:))
+    }
+
     func searchPlaylists(keyword: String, count: Int = 20, offset: Int = 0) async throws -> [MusicPlaylist] {
         let query = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }

@@ -811,14 +811,7 @@ struct MusicDiscoveryPage: View {
     }
 
     private var importedPlaylistPlaceholder: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.50, green: 0.31, blue: 0.74),
-                                    Color(red: 0.17, green: 0.15, blue: 0.35)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: "music.note.list")
-                .font(.system(size: 31))
-                .foregroundStyle(.white.opacity(0.78))
-        }
+        MXStudioPlaceholder(kind: .playlist)
     }
 
     private var qqImportSheet: some View {

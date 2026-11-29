@@ -12,12 +12,7 @@ struct HomeArtwork: View {
                 if !name.isEmpty, UIImage(named: name) != nil {
                     Image(name).resizable().interpolation(.high).scaledToFill()
                 } else {
-                    Color(uiColor: .systemGray5)
-                        .overlay {
-                            Image(systemName: "music.note")
-                                .font(.system(size: min(proxy.size.width, proxy.size.height) * 0.35, weight: .medium))
-                                .foregroundStyle(.secondary)
-                        }
+                    MXStudioPlaceholder(kind: .playlist)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)

@@ -139,8 +139,7 @@ struct MXReferencePlayer: View {
         Group {
             if let cover { Image(uiImage: cover).resizable().interpolation(.high).scaledToFill() }
             else {
-                RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.12))
-                    .overlay { Image(systemName: "music.note").font(.system(size: max(14, size * 0.28))).foregroundStyle(muted) }
+                MXStudioPlaceholder(kind: .song, variant: 1)
             }
         }.frame(width: size, height: size).clipped()
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

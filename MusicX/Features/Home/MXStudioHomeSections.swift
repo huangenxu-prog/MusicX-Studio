@@ -182,12 +182,14 @@ struct MXStudioEditorialTile<Cover: View>: View {
 struct MXStudioRemoteCover: View {
     let url: URL?
     var symbol = "music.note"
+    var kind: MXArtworkKind = .song
+    var variant: Int = 0
     var body: some View {
         AsyncImage(url: url) { phase in
             if let image = phase.image { image.resizable().scaledToFill() }
             else {
-                Color(uiColor: .systemGray5)
-                    .overlay(Image(systemName: symbol).font(.system(size: 32)).foregroundStyle(.secondary))
+                MXStudioPlaceholder(kind: symbol == "person.fill" ? .artist : symbol == "music.note.list" ? .playlist : kind,
+                                    variant: variant)
             }
         }
     }

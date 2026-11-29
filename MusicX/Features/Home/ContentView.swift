@@ -130,10 +130,11 @@ struct ContentView: View {
     @State private var studioFeed: StudioFeed?
     @State private var homeChromeCollapsed = false
     @State private var detailChromeCollapsed = false
+    @State private var immersiveArtistRouteID: String?
 
     private var studioImmersiveActive: Bool {
         guard appearanceMode == "light", !isPlayerPresented, let route = discoveryRoute else { return false }
-        return MXReferenceDetail.usesImmersive(route)
+        return MXReferenceDetail.usesImmersive(route) || immersiveArtistRouteID == route.id
     }
     @State private var studioOrigin: URL?
     @State private var studioRefreshToken: UUID?
@@ -402,6 +403,7 @@ struct ContentView: View {
         backupPresentedView
             .onChange(of: discoveryRoute?.id) { oldValue, newValue in
                 if oldValue == nil && newValue != nil { isDiscoveryPopping = false }
+                if immersiveArtistRouteID != newValue { immersiveArtistRouteID = nil }
             }
             .onAppear {
                 restorePlaybackSession()
@@ -580,15 +582,19 @@ struct ContentView: View {
                         isPlaying: playerStore.isPlaying,
                         onChromeScroll: { collapsed in
                             withAnimation(.easeInOut(duration: 0.22)) { detailChromeCollapsed = collapsed }
+                        },
+                        onArtistImmersion: { active in
+                            guard discoveryRoute?.id == route.id else { return }
+                            immersiveArtistRouteID = active ? route.id : nil
                         }
                     )
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if !MXReferenceDetail.usesImmersive(route) {
+                        if !MXReferenceDetail.usesImmersive(route) && immersiveArtistRouteID != route.id {
                             studioChrome(selection: selectedTab.rawValue, fromDetail: true)
                         }
                     }
                     .overlay(alignment: .bottom) {
-                        if MXReferenceDetail.usesImmersive(route) {
+                        if MXReferenceDetail.usesImmersive(route) || immersiveArtistRouteID == route.id {
                             studioChrome(selection: selectedTab.rawValue, fromDetail: true)
                                 .environment(\.colorScheme, .dark)
                         }
@@ -2856,12 +2862,8 @@ struct ContentView: View {
     }
 
     private var artworkPlaceholder: some View {
-        RoundedRectangle(cornerRadius: 34, style: .continuous)
-            .fill(LinearGradient(
-                colors: [currentSong?.tint ?? MusicXTheme.blue, Color(red: 0.025, green: 0.045, blue: 0.075)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            ))
-            .overlay(Image(systemName: "waveform").font(.system(size: 76, weight: .ultraLight)).foregroundStyle(.white.opacity(0.85)))
+        MXStudioPlaceholder(kind: .album, variant: 1)
+            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
     }
 
     private var playbackQueue: [AppSong] {
@@ -3677,57 +3679,10 @@ struct SongArtworkView: View {
 private struct MusicArtworkPlaceholder: View {
     let seed: String
     let tint: Color
-
-    private let palettes: [[Color]] = [
-        [Color(red: 0.12, green: 0.36, blue: 0.68), Color(red: 0.035, green: 0.10, blue: 0.25), Color(red: 0.34, green: 0.72, blue: 0.98)],
-        [Color(red: 0.34, green: 0.25, blue: 0.62), Color(red: 0.10, green: 0.08, blue: 0.28), Color(red: 0.68, green: 0.50, blue: 0.96)],
-        [Color(red: 0.08, green: 0.42, blue: 0.48), Color(red: 0.025, green: 0.13, blue: 0.22), Color(red: 0.30, green: 0.82, blue: 0.78)],
-        [Color(red: 0.42, green: 0.25, blue: 0.38), Color(red: 0.16, green: 0.07, blue: 0.20), Color(red: 0.94, green: 0.52, blue: 0.66)]
-    ]
-
-    private var paletteIndex: Int {
-        Int(seed.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 } % UInt64(palettes.count))
-    }
-
     var body: some View {
-        GeometryReader { proxy in
-            let side = min(proxy.size.width, proxy.size.height)
-            let palette = palettes[paletteIndex]
-            ZStack {
-                LinearGradient(colors: [palette[0], palette[1]], startPoint: .topLeading, endPoint: .bottomTrailing)
-                Circle()
-                    .fill(palette[2].opacity(0.34))
-                    .frame(width: side * 0.72, height: side * 0.72)
-                    .blur(radius: side * 0.12)
-                    .offset(x: side * 0.18, y: -side * 0.20)
-                Circle()
-                    .stroke(.white.opacity(0.13), lineWidth: max(1, side * 0.008))
-                    .frame(width: side * 0.72, height: side * 0.72)
-                Circle()
-                    .stroke(.white.opacity(0.10), lineWidth: max(1, side * 0.006))
-                    .frame(width: side * 0.54, height: side * 0.54)
-                Circle()
-                    .fill(.white.opacity(0.07))
-                    .frame(width: side * 0.30, height: side * 0.30)
-                Image(systemName: "waveform")
-                    .font(.system(size: side * 0.27, weight: .light))
-                    .foregroundStyle(.white.opacity(0.90))
-                    .shadow(color: palette[2].opacity(0.45), radius: side * 0.08)
-                HStack(spacing: max(2, side * 0.018)) {
-                    ForEach(Array([0.30, 0.52, 0.76, 0.46, 0.64, 0.36].enumerated()), id: \.offset) { _, height in
-                        Capsule().fill(.white.opacity(0.46)).frame(width: max(2, side * 0.018), height: side * height * 0.10)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(side * 0.10)
-                LinearGradient(colors: [.white.opacity(0.10), .clear, .black.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
-        }
-        .background(tint.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityLabel("MusicX 默认专辑封面")
+        let index = Int(seed.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 } % 5)
+        MXStudioPlaceholder(kind: .song, variant: index)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
