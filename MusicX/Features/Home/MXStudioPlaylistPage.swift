@@ -15,6 +15,10 @@ struct MXStudioPlaylistPage: View {
         case scene = "场景"
         case era = "年代"
         case genre = "风格"
+        case language = "语种"
+        case soundtrack = "影视"
+        case instrumental = "纯音乐"
+        case popular = "热门"
 
         var keywords: [String] {
             switch self {
@@ -23,6 +27,10 @@ struct MXStudioPlaylistPage: View {
             case .scene: ["驾车听歌", "工作学习"]
             case .era: ["90年代华语金曲", "经典粤语"]
             case .genre: ["民谣", "流行音乐"]
+            case .language: ["经典粤语歌曲", "欧美英文歌曲"]
+            case .soundtrack: ["电影原声", "电视剧主题曲"]
+            case .instrumental: ["钢琴纯音乐", "古典轻音乐"]
+            case .popular: ["流行热歌", "近期热门歌曲"]
             }
         }
 
@@ -33,6 +41,10 @@ struct MXStudioPlaylistPage: View {
             case .scene: ["驾车", "开车", "通勤", "学习", "工作"]
             case .era: ["怀旧", "经典", "90年代", "粤语"]
             case .genre: ["民谣", "流行", "摇滚", "轻音乐"]
+            case .language: ["粤语", "欧美", "国语", "日韩"]
+            case .soundtrack: ["电影原声", "电视剧主题曲"]
+            case .instrumental: ["纯音乐", "钢琴", "古典"]
+            case .popular: ["流行热歌", "近期热门歌曲"]
             }
         }
 
@@ -43,6 +55,10 @@ struct MXStudioPlaylistPage: View {
             case .scene: ("路上的每一段旋律", "让音乐陪你走过日常。", "studio_scene_drive", "驾车听歌")
             case .era: ("属于我们的黄金年代", "寻找记忆里的华语经典。", "studio_featured_memories", "90年代华语金曲")
             case .genre: ("听见不同的声音", "从熟悉的风格出发，探索更多音乐。", "studio_category_instrumental", "民谣")
+            case .language: ("跨越语言的旋律", "听见不同语言里的动人旋律。", "studio_category_western", "经典粤语")
+            case .soundtrack: ("银幕里的旋律", "重温电影与电视剧里的音乐记忆。", "studio_featured_memories", "影视原声")
+            case .instrumental: ("此刻，只听音乐", "钢琴与器乐，陪伴安静时光。", "studio_featured_instrumental", "纯音乐 钢琴")
+            case .popular: ("此刻正在流行", "发现近期受到关注的热门歌曲合集。", "studio_chart_hot", "流行热歌")
             }
         }
 
@@ -53,6 +69,10 @@ struct MXStudioPlaylistPage: View {
             case .scene: "场景歌单"
             case .era: "年代歌单"
             case .genre: "音乐风格"
+            case .language: "语种歌单"
+            case .soundtrack: "影视原声歌单"
+            case .instrumental: "纯音乐歌单"
+            case .popular: "热门歌单"
             }
         }
     }
