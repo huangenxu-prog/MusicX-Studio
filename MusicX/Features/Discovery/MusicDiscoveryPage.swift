@@ -1954,7 +1954,7 @@ struct MusicDiscoveryPage: View {
         let artistToken = normalize(artist)
         guard !albumToken.isEmpty, !artistToken.isEmpty else { return [] }
 
-        let sources: [MusicSource] = [.netease, .qq, .kugou, .migu]
+        let sources: [MusicSource] = [.netease, .qq, .kugou, .kuwo]
         var candidates: [MusicSong] = []
 
         // Album-specific endpoints first; regular song search is a fallback when providers
@@ -1968,7 +1968,7 @@ struct MusicDiscoveryPage: View {
                 if Task.isCancelled { return candidates }
                 MusicSourceDiagnostics.shared.record(
                     event: "album-search", source: source.rawValue,
-                    provider: "gdstudio-album-search", duration: 0,
+                    provider: "studio-album-catalog", duration: 0,
                     result: "failed", detail: error.localizedDescription
                 )
             }
@@ -1992,7 +1992,7 @@ struct MusicDiscoveryPage: View {
                     if Task.isCancelled { return candidates }
                     MusicSourceDiagnostics.shared.record(
                         event: "album-fallback-search", source: source.rawValue,
-                        provider: "gdstudio-search", duration: 0,
+                        provider: "studio-cloud-catalog", duration: 0,
                         result: "failed", detail: error.localizedDescription
                     )
                 }
