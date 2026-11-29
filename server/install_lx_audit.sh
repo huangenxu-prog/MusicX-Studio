@@ -36,7 +36,7 @@ for pair in "anylisten/v0.12.1:runtime" "rpc-client:rpc-client"; do
 done
 runuser -u "$account" -- test -r "$base/runtime/index.cjs"
 runuser -u "$account" -- test -r "$base/rpc-client/package.json"
-install -d -m 0700 "$state"
+install -d -m 0711 "$state"
 install -d -m 0750 -g "$account" "$state/input"
 install -d -m 0700 -o "$account" -g "$account" "$state/host"
 # Never point the diagnostic host at the production DATA_PATH or port.
@@ -73,6 +73,9 @@ for p in [dst,*dst.rglob("*")]:
     p.chmod(0o700 if p.is_dir() or p.stat().st_mode & 0o111 else 0o600)
 PY
 fi
+chown -hR "$account:$account" "$state/host"
+chmod -R u+rwX "$state/host"
+install -d -m 0700 -o "$account" -g "$account" "$state/host/logs"
 # Fetch the exact existing bundled inventory, not a mutable branch.
 python3 - "$base/bundled.json" <<'PY'
 import urllib.request,json,base64,hashlib,sys,pathlib
@@ -248,33 +251,47 @@ class Pinned(http.client.HTTPSConnection):
         self.ip=ip
     def connect(self):
         self.sock=self._context.wrap_socket(socket.create_connection((self.ip,443),self.timeout),server_hostname=self.host)
+class PinnedPlain(http.client.HTTPConnection):
+    def __init__(self,host,ip):
+        super().__init__(host,80,timeout=5);self.ip=ip
+    def connect(self):
+        self.sock=socket.create_connection((self.ip,80),self.timeout)
 def inspect(url,q):
     for i in range(3):
         if not isinstance(url,str) or len(url)>4096 or any(ord(c)<=32 for c in url) or "\\" in url:
             return dict(status="invalid_url")
         u=urlsplit(url)
-        if u.scheme=="http":return dict(status="http_only")
-        if u.scheme!="https" or not u.hostname or u.username or u.password or u.port not in (None,443) or u.fragment:
+        if u.scheme not in ("http","https") or not u.hostname or u.username or u.password or u.port not in (None,80 if u.scheme=="http" else 443) or u.fragment:
             return dict(status="invalid_url")
-        addresses=list(dict.fromkeys(x[4][0] for x in socket.getaddrinfo(u.hostname,443,type=socket.SOCK_STREAM)))
+        # Never transmit signed query parameters in plaintext. An HTTP URL is still a resolver success.
+        if u.scheme=="http" and u.query:return dict(status="http_only")
+        port=80 if u.scheme=="http" else 443
+        addresses=list(dict.fromkeys(x[4][0] for x in socket.getaddrinfo(u.hostname,port,type=socket.SOCK_STREAM)))
         if not addresses or not all(map(public,addresses)):return dict(status="unsafe_address")
-        c=Pinned(u.hostname,addresses[0])
+        c=Pinned(u.hostname,addresses[0]) if port==443 else PinnedPlain(u.hostname,addresses[0])
         try:
             c.request("GET",(u.path or "/")+("?" + u.query if u.query else ""),headers={"Range":"bytes=0-65535","Accept-Encoding":"identity","User-Agent":"MusicX-Studio-Audit"})
             r=c.getresponse()
             if r.status in (301,302,303,307,308) and r.getheader("Location"):
-                url=urljoin(url,r.getheader("Location"));continue
+                target=urljoin(url,r.getheader("Location"))
+                if u.scheme=="https" and urlsplit(target).scheme!="https":return dict(status="insecure_redirect")
+                url=target;continue
             mime=r.getheader("Content-Type","").split(";")[0].lower()
-            if r.status!=206:return dict(status="range_not_verified",http=r.status)
+            if r.status not in (200,206):return dict(status="media_http_error",http=r.status)
+            if r.getheader("Content-Encoding","identity").lower()!="identity":return dict(status="encoding_unverified",http=r.status)
             import re
-            m=re.fullmatch(r"bytes 0-([0-9]+)/([0-9]+|\*)",r.getheader("Content-Range",""))
-            if not m or int(m[1])>=LIMIT or r.getheader("Content-Encoding","identity").lower()!="identity":
-                return dict(status="range_not_verified",http=r.status)
+            if r.status==206:
+                m=re.fullmatch(r"bytes 0-([0-9]+)/([0-9]+|\*)",r.getheader("Content-Range",""))
+                if not m or int(m[1])>=LIMIT:return dict(status="range_not_verified",http=r.status)
+                length=int(m[1])+1
+            else:
+                length=LIMIT
+                declared=r.getheader("Content-Length","")
+                if declared.isdecimal():length=min(length,int(declared))
             if not (mime.startswith("audio/") or mime=="application/octet-stream"):
                 return dict(status="non_audio_response",http=r.status)
-            length=int(m[1])+1
             b=r.read(length)
-            if len(b)!=length:return dict(status="incomplete_range",http=r.status)
+            if r.status==206 and len(b)!=length:return dict(status="incomplete_range",http=r.status)
             codec=signature(b)
             if not codec:return dict(status="unknown_audio_signature",http=r.status)
             if q=="flac" and codec!="FLAC":return dict(status="codec_mismatch",codec=codec,http=r.status)
@@ -337,13 +354,34 @@ def samples():
                     if p=="kg" and not m.get("hash"):continue
                     candidates.append(info)
                 except (ValueError,TypeError,KeyError,AttributeError):continue
+            # Live metadata can supply qualities and identity fields absent from the home catalog.
+            byid={i["id"]:i for i in candidates}
+            for keyword in ("周杰伦","陈奕迅","轻音乐"):
+                try:
+                    endpoint="http://127.0.0.1:8734/api/v1/content?"+urlencode(dict(operation="search",platform=p,keyword=keyword,page=1,limit=30))
+                    with urlopen(endpoint,timeout=40) as r: live=json.load(r)
+                    for item in live if isinstance(live,list) else []:
+                        if item.get("source")!=p or not item.get("sourceID"):continue
+                        info=to_anylisten(p,str(item["sourceID"]),item);m=info["meta"]
+                        if not info["name"] or not info["singer"]:continue
+                        if p=="tx" and not(m.get("songId") and m.get("strMediaMid")):continue
+                        if p=="kg" and not m.get("hash"):continue
+                        byid[info["id"]]=info
+                except (OSError,ValueError,TypeError,KeyError,AttributeError):continue
+            candidates=list(byid.values())
             candidates.sort(key=lambda i:(-sum(q in i["meta"]["qualitys"] for q in QUALITIES),i["id"]))
             for q in QUALITIES:
                 eligible=[i for i in candidates if q=="128k" or q in i["meta"]["qualitys"]]
                 for i in eligible[:8]:
                     track=str(i["meta"]["musicId"])
                     try:
-                        endpoint="http://127.0.0.1:8734/api/v1/playback/"+p+"/"+quote(track,safe="")+"?"+urlencode(dict(quality=q,title=i["name"],artist=i["singer"]))
+                        m=i["meta"]
+                        parts=(i.get("interval") or "00:00").split(":")
+                        duration=int(parts[0])*60+int(parts[1]) if len(parts)==2 else 0
+                        params=dict(quality=q,title=i["name"],artist=i["singer"],album=m.get("albumName") or "",album_id=m.get("albumId") or "",duration=duration)
+                        if p=="tx":params.update(song_number=m.get("songId") or 0,media_mid=m.get("strMediaMid") or "",album_mid=m.get("albumMid") or "")
+                        if p=="kg":params["track_hash"]=m.get("hash") or ""
+                        endpoint="http://127.0.0.1:8734/api/v1/playback/"+p+"/"+quote(track,safe="")+"?"+urlencode(params)
                         with urlopen(endpoint,timeout=25) as r:
                             a=json.load(r)
                         u=urlsplit(a.get("url",""))
@@ -353,6 +391,10 @@ def samples():
                     time.sleep(.25)
                     if len(out[p][q])>=SAMPLES:break
     return out
+def resolved(r):
+    return bool(r.get("track")) and r.get("actual")==r.get("quality") and r.get("status") not in ("no_url","resolve_error","invalid_url","unsafe_address")
+def localtime(value):
+    return dt.datetime.fromisoformat(value).astimezone(dt.timezone(dt.timedelta(hours=8))).strftime("%m-%d %H:%M")
 def render(db,runid,started,inventory,rows,error):
     e=lambda v:html.escape(str(v))
     labels={"wy":"网易云","tx":"QQ","kw":"酷我","kg":"酷狗"}
@@ -363,28 +405,29 @@ def render(db,runid,started,inventory,rows,error):
     total=sum(len(s["platforms"]) for s in inventory)
     probes=[r for r in rows if r.get("kind")=="probe" and r.get("track")]
     good=sum(r["status"]=="audio_header_ok" for r in probes)
+    urls=sum(resolved(r) for r in probes)
     h=["<!doctype html><html lang='zh'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>MusicX Studio 音源巡检</title>",
        "<style>body{font:16px system-ui,sans-serif;margin:24px auto;padding:0 16px;max-width:900px;color:#222}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:10px 5px;border-bottom:1px solid #ddd;text-align:center}td:first-child,th:first-child{text-align:left}.ok{color:#176a38}.bad{color:#a34424}.muted{color:#777}details{margin-top:16px}small{color:#666}h1{font-size:25px}</style>",
-       "<h1>MusicX Studio 音源巡检</h1><p>最近运行："+e(started)+"　"+("未完整完成："+e(error) if error else "已完成")+"</p>",
-       "<p>音源 "+e(len(inventory))+" 家 · 配置组合 "+e(total)+" 个 · 音频头验证 "+e(good)+"/"+e(len(probes))+" 次</p>",
-       "<p><small>每格为音频头通过数 / 实际抽样数；未声明、缺样、失败分别记录。仅校验有限音频头，不证明整曲播放、实际码率或版权授权。生产接口基线成功仅表示技术可用；不绕过拒绝，不保存音频或播放链接。</small></p>",
+       "<h1>MusicX Studio 音源巡检</h1><p>最近运行："+e(localtime(started))+" 北京时间　"+("未完整完成："+e(error) if error else "已完成")+"</p>",
+       "<p>音源 "+e(len(inventory))+" 家 · 配置组合 "+e(total)+" 个</p><p>地址解析 "+e(urls)+"/"+e(len(probes))+" · 音频头验证 "+e(good)+"/"+e(len(probes))+"</p>",
+       "<p><small>每格为地址解析通过数 / 实际抽样数，下方为音频头通过数。缺样及未声明不计入失败。HTTP带查询参数仅记录地址，不发送明文请求。仅校验有限音频头，不证明整曲播放、实际码率或版权授权。生产接口基线成功仅表示技术可用；不绕过拒绝，不保存音频或播放链接。</small></p>",
        "<table><tr><th>音源</th><th>初始化</th>"+"".join("<th>"+labels[p]+"</th>" for p in PLATFORMS)+"</tr>"]
     for s in inventory:
         fp=s["fingerprint"];i=init.get(fp,"未测")
         h.append("<tr><td>"+e(s["name"])+"</td><td>"+("通过" if i=="init_ok" else e(i))+"</td>")
         for p in PLATFORMS:
             if p not in s["platforms"]:h.append("<td class='muted'>—</td>");continue
-            rr=by[(fp,p)];n=sum(bool(r.get("track")) for r in rr);ok=sum(r["status"]=="audio_header_ok" for r in rr)
+            rr=by[(fp,p)];n=sum(bool(r.get("track")) for r in rr);ok=sum(resolved(r) for r in rr);audio=sum(r["status"]=="audio_header_ok" for r in rr)
             note=Counter(r["status"] for r in rr)
-            h.append("<td class='"+("ok" if n and ok==n and all(any(r.get("track") and r["quality"]==q for r in rr) for q in QUALITIES) else "bad" if rr else "muted")+"' title='"+e(dict(note))+"'>"+(e(f"{ok}/{n}") if n else "未测")+"<br><small>"+e(", ".join(q+":"+str(sum(r["status"]=="audio_header_ok" and r["quality"]==q for r in rr))+"/"+str(sum(bool(r.get("track")) and r["quality"]==q for r in rr)) for q in QUALITIES))+"</small></td>")
+            h.append("<td class='"+("ok" if n and ok==n else "bad" if n else "muted")+"' title='"+e(dict(note))+"'>"+(e(f"{ok}/{n}") if n else "未测")+"<br><small>"+(e("音频 "+str(audio)+"/"+str(n)) if n else "")+"</small></td>")
         h.append("</tr>")
     h.append("</table><details><summary>本次详细结果</summary><table><tr><th>音源 / 平台</th><th>音质</th><th>曲目ID</th><th>结果</th><th>耗时(ms)</th></tr>")
     for r in rows:
         if r.get("kind")=="probe":
             h.append("<tr>"+"".join("<td>"+e(v)+"</td>" for v in (r["source"]+" / "+labels.get(r["platform"],r["platform"]),r["quality"],r.get("track") or "—",r["status"],r["ms"]))+"</tr>")
-    h.append("</table></details><h2>近30天</h2><table><tr><th>运行时间</th><th>通过 / 抽样</th><th>平均耗时(ms)</th><th>状态</th></tr>")
+    h.append("</table></details><h2>近30天</h2><table><tr><th>运行时间</th><th>音频头 / 抽样</th><th>平均耗时(ms)</th><th>状态</th></tr>")
     for stamp,ok,n,avg,status in db.execute("SELECT started,passed,attempts,avg_ms,status FROM run ORDER BY id DESC LIMIT 30"):
-        h.append("<tr>"+"".join("<td>"+e(v)+"</td>" for v in (stamp,f"{ok}/{n}",avg,status))+"</tr>")
+        h.append("<tr>"+"".join("<td>"+e(v)+"</td>" for v in (localtime(stamp),f"{ok}/{n}",avg,status))+"</tr>")
     h.append("</table></html>")
     tmp=REPORT/"index.html.tmp";tmp.write_text("".join(h),encoding="utf8");tmp.chmod(0o644);os.replace(tmp,REPORT/"index.html")
 def main():
@@ -397,6 +440,7 @@ def main():
     try:
         inventory=sources()
         print("AUDIT_INVENTORY",len(inventory),sum(len(s["platforms"]) for s in inventory),flush=True)
+        render(db,runid,started,inventory,rows,"巡检进行中，完成后自动更新")
         sample=samples()
         print("AUDIT_BASELINE",json.dumps({p:{q:len(v) for q,v in qs.items()} for p,qs in sample.items()}),flush=True)
         job=STATE/"input/job.json"
@@ -447,6 +491,8 @@ python3 -m py_compile "$base/"*.py
 python3 "$base/media.py" --self-test
 # Allow the dedicated account to traverse state, but not read history or other files.
 chmod 0711 "$state"
+touch "$state/startup.log"
+chmod 0600 "$state/startup.log"
 cat >/etc/systemd/system/musicxstudio-lx-audit-host.service <<UNIT
 [Unit]
 Description=MusicX Studio isolated LX audit host
@@ -471,8 +517,8 @@ InaccessiblePaths=/var/lib/musicxstudio /var/lib/musicxstudio-reference-anyliste
 UMask=0077
 MemoryMax=512M
 TasksMax=128
-StandardOutput=null
-StandardError=null
+StandardOutput=append:$state/startup.log
+StandardError=inherit
 UNIT
 cat >/etc/systemd/system/musicxstudio-lx-audit.service <<UNIT
 [Unit]
