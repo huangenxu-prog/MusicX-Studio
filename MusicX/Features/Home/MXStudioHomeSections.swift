@@ -120,9 +120,17 @@ struct MXStudioChartStrip: View {
 struct MXStudioArtistStrip: View {
     let items: [StudioItem]
     let onOpen: (StudioItem) -> Void
+    private var uniqueArtists: [StudioItem] {
+        var seen = Set<String>()
+        return items.filter { item in
+            let key = item.title.precomposedStringWithCompatibilityMapping
+                .lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            return key.isEmpty || seen.insert(key).inserted
+        }
+    }
     var body: some View {
         MXStudioEditorialShelf(title: "艺人代表作") { width in
-            ForEach(items.prefix(12)) { artist in
+            ForEach(uniqueArtists.prefix(12)) { artist in
                 MXStudioZoomButton(coverAspect: 1, action: { onOpen(artist) }, sourceID: "home-artist-" + artist.id) {
                     MXStudioEditorialTile(title: artist.title, subtitle: "代表作品", width: width) {
                         MXStudioRemoteCover(url: artist.artworkURL, symbol: "person.fill")
