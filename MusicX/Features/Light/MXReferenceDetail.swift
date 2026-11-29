@@ -1012,7 +1012,7 @@ struct MXReferenceDetail: View {
                     Task(priority: .utility) { await StudioHomePrewarmer.shared.cache(snapshot) }
                 }
             }
-            if tracks.isEmpty && playlists.isEmpty && errorText == nil {
+            if tracks.isEmpty && playlists.isEmpty && errorText == nil && !isLocal {
                 errorText = "暂无可展示内容，请稍后重试"
             }
         } catch {
