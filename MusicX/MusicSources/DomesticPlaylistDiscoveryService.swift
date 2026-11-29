@@ -149,6 +149,8 @@ struct DomesticPlaylistDiscoveryService {
             tracks = try await kugouPlaylistTracks(id: id, count: count)
         case .migu:
             tracks = try await miguPlaylistTracks(id: id, count: count)
+        case .kuwo:
+            tracks = try await kuwoPlaylistTracks(id: id, count: count)
         default:
             throw MusicSourceError.unsupportedSource(source)
         }
@@ -378,6 +380,121 @@ struct DomesticPlaylistDiscoveryService {
             )
         }
         return playlists
+    }
+
+    // Independent Studio catalog calls. The legacy Kugou/Migu combined APIs
+    // remain untouched so other callers retain their original source policy.
+    func studioKugouPlaylists(keyword: String?, count: Int, forceRefresh: Bool) async throws -> [MusicPlaylist] {
+        if let keyword {
+            return try await searchKugouPlaylists(keyword: keyword, count: count)
+        }
+        if forceRefresh {
+            return try await refreshKugou(count: count, cacheKey: "kugou-platform-recommended-playlists|\(count)")
+        }
+        return try await recommendedKugou(count: count)
+    }
+
+    func studioKuwoPlaylists(tags: [String], count: Int) async throws -> [MusicPlaylist] {
+        let limit = min(max(count, 1), 30)
+        if tags.isEmpty {
+            return try await kuwoList(tagID: nil, count: limit)
+        }
+        // Discover actual tag IDs from the same catalog route as server/providers.py.
+        // A missing tag is not replaced with unrelated recommendations.
+        let root = try await kuwoCatalog("getTagList", [
+            "cmd": "rcm_keyword_playlist", "prod": "kwplayer_pc_9.0.5.0",
+            "user": "0", "vipver": "9.0.5.0", "source": "kwplayer_pc_9.0.5.0"
+        ])
+        let groups = root["data"] as? [[String: Any]] ?? []
+        var ranked: [(id: String, score: Int)] = []
+        for group in groups {
+            for row in group["data"] as? [[String: Any]] ?? [] {
+                guard let id = stringID(row["id"]), let title = row["name"] as? String,
+                      stringID(row["digest"]) == "10000", !title.isEmpty else { continue }
+                let score = tags.reduce(0) { result, tag in
+                    result + (title == tag ? 4 : (title.contains(tag) || tag.contains(title) ? 1 : 0))
+                }
+                if score > 0 { ranked.append((id, score)) }
+            }
+        }
+        var ids = Set<String>()
+        let chosen = Array(ranked.sorted { $0.score > $1.score }.filter { ids.insert($0.id).inserted }.prefix(2))
+        var results: [[MusicPlaylist]] = []
+        for tag in chosen {
+            try Task.checkCancellation()
+            if let lists = try? await kuwoList(tagID: tag.id, count: limit) { results.append(lists) }
+        }
+        var seen = Set<String>()
+        var merged: [MusicPlaylist] = []
+        for index in 0..<(results.map(\.count).max() ?? 0) {
+            for group in results where index < group.count {
+                let item = group[index]
+                if seen.insert(item.id).inserted { merged.append(item) }
+            }
+        }
+        return Array(merged.prefix(limit))
+    }
+
+    private func kuwoCatalog(_ operation: String, _ params: [String: String]) async throws -> [String: Any] {
+        var components = URLComponents(string: "https://wapi.kuwo.cn/api/pc/classify/playlist/" + operation)
+        components?.queryItems = params.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = components?.url else { throw MusicSourceError.invalidResponse("酷我歌单地址无效") }
+        return try await getJSON(url, referer: "https://www.kuwo.cn/")
+    }
+
+    private func kuwoList(tagID: String?, count: Int) async throws -> [MusicPlaylist] {
+        let root: [String: Any]
+        if let tagID {
+            root = try await kuwoCatalog("getTagPlayList", ["pn": "1", "id": tagID, "rn": String(count)])
+        } else {
+            root = try await kuwoCatalog("getRcmPlayList", [
+                "loginUid": "0", "loginSid": "0", "appUid": "76039576",
+                "pn": "1", "rn": String(count), "order": "hot"
+            ])
+        }
+        let rows = (root["data"] as? [String: Any])?["data"] as? [[String: Any]] ?? []
+        return rows.compactMap { row in
+            guard let id = stringID(row["id"]), let name = row["name"] as? String,
+                  !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return MusicPlaylist(source: .kuwo, sourceID: id, name: name,
+                creator: row["uname"] as? String, description: row["intro"] as? String,
+                artworkURL: (row["img"] as? String).flatMap(URL.init(string:)),
+                trackCount: integer(row["total"]) ?? integer(row["musicnum"]),
+                provenance: tagID == nil ? .platformRecommended : .categoryFeatured)
+        }
+    }
+
+    private func kuwoPlaylistTracks(id: String, count: Int) async throws -> [MusicSong] {
+        var components = URLComponents(string: "https://nplserver.kuwo.cn/pl.svc")
+        let params = ["op": "getlistinfo", "pid": id, "pn": "0", "rn": String(min(count, 100)),
+                      "encode": "utf8", "keyset": "pl2012", "identity": "kuwo", "pcmp4": "1",
+                      "vipver": "MUSIC_9.0.5.0_W1", "newver": "1"]
+        components?.queryItems = params.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = components?.url else { throw MusicSourceError.invalidResponse("酷我歌单详情地址无效") }
+        let root = try await getJSON(url, referer: "https://www.kuwo.cn/")
+        let rows = root["musiclist"] as? [[String: Any]] ?? []
+        var seen = Set<String>()
+        let tracks: [MusicSong] = rows.compactMap { row in
+            guard let raw = stringID(row["id"] ?? row["rid"] ?? row["musicrid"]),
+                  let title = row["name"] as? String, !title.isEmpty,
+                  let artist = row["artist"] as? String, !artist.isEmpty else { return nil }
+            let rid = raw.hasPrefix("MUSIC_") ? String(raw.dropFirst(6)) : raw
+            guard !rid.isEmpty, rid.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  seen.insert(rid).inserted else { return nil }
+            return MusicSong(source: .kuwo, sourceID: rid, title: title, artist: artist,
+                album: row["album"] as? String,
+                artworkURL: (row["albumpic"] as? String).flatMap(URL.init(string:)),
+                duration: integer(row["duration"] ?? row["song_duration"]).map(Double.init),
+                hash: nil, albumID: stringID(row["albumid"]), pictureID: nil, lyricID: rid)
+        }
+        guard !tracks.isEmpty else { throw MusicSourceError.invalidResponse("酷我歌单没有返回有效歌曲") }
+        return Array(tracks.prefix(count))
+    }
+
+    private func stringID(_ value: Any?) -> String? {
+        let result = (value as? String) ?? (value as? NSNumber)?.stringValue
+        guard let result, !result.isEmpty, result != "0" else { return nil }
+        return result
     }
 
     private func getJSON(_ url: URL, referer: String) async throws -> [String: Any] {

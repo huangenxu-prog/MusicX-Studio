@@ -26,6 +26,16 @@ struct MXStudioPlaylistPage: View {
             }
         }
 
+        var kuwoTags: [String] {
+            switch self {
+            case .recommended: []
+            case .mood: ["治愈", "伤感", "安静", "情歌", "放松"]
+            case .scene: ["驾车", "开车", "通勤", "学习", "工作"]
+            case .era: ["怀旧", "经典", "90年代", "粤语"]
+            case .genre: ["民谣", "流行", "摇滚", "轻音乐"]
+            }
+        }
+
         var feature: (title: String, subtitle: String, asset: String, keyword: String) {
             switch self {
             case .recommended: ("那些年，我们听过的歌", "在熟悉的旋律中，重温旧日时光。", "studio_featured_daily", "经典老歌")
@@ -90,13 +100,11 @@ struct MXStudioPlaylistPage: View {
     private let inset: CGFloat = 20
 
     private var entries: [Entry] {
-        var all: [Entry] = []
+        var all: [Entry] = (cached[selected] ?? []).map { .platform($0) }
         if selected == .recommended {
+            // Keep the four interleaved sources visible at the top of the grid.
             all += serverItems.filter { $0.kind == "playlist" }.map { .studio($0) }
-        }
-        all += (cached[selected] ?? []).map { .platform($0) }
-        if selected == .recommended {
-            all += fallbackPlaylists.map { .platform($0) }
+            all += fallbackPlaylists.filter { MXStudioPlaylistCatalog.sources.contains($0.source) }.map { .platform($0) }
         }
         var names = Set<String>()
         var ids = Set<String>()
@@ -234,40 +242,13 @@ struct MXStudioPlaylistPage: View {
         loadingCategory = category
         failures.remove(category)
         defer { if requestID == id { loadingCategory = nil } }
-        let key = "studio-playlists-v1|" + category.rawValue
-        let saved: MusicCatalogStore.Snapshot<[MusicPlaylist]>? = await MusicCatalogStore.shared.snapshot(for: key)
+        let fresh = await MXStudioPlaylistCatalog().load(
+            keywords: category.keywords, kuwoTags: category.kuwoTags, force: force)
         guard !Task.isCancelled, requestID == id else { return }
-        if let saved, !saved.value.isEmpty {
-            cached[category] = saved.value
-            if !force && !saved.needsRefresh { return }
-        }
-        do {
-            let engine = MusicCatalogSearchEngine()
-            let fresh: [MusicPlaylist]
-            if category == .recommended {
-                fresh = try await engine.featuredPlaylists(count: 30, forceRefresh: force)
-            } else {
-                // Each query uses the existing dual-platform playlist provider.
-                let keywords = category.keywords
-                async let first: [MusicPlaylist]? = try? await engine.searchPlaylists(keyword: keywords[0], count: 14)
-                async let second: [MusicPlaylist]? = try? await engine.searchPlaylists(keyword: keywords[1], count: 14)
-                let a = (await first) ?? []
-                let b = (await second) ?? []
-                var merged: [MusicPlaylist] = []
-                for index in 0..<max(a.count, b.count) {
-                    if index < a.count { merged.append(a[index]) }
-                    if index < b.count { merged.append(b[index]) }
-                }
-                var seen = Set<String>()
-                fresh = merged.filter { seen.insert($0.id).inserted }
-            }
-            guard !Task.isCancelled, requestID == id else { return }
-            if fresh.isEmpty { failures.insert(category); return }
-            cached[category] = fresh
-            await MusicCatalogStore.shared.save(fresh, for: key, refreshAfter: 6 * 60 * 60)
-        } catch {
-            guard !Task.isCancelled, requestID == id else { return }
+        if fresh.isEmpty {
             failures.insert(category)
+        } else {
+            cached[category] = fresh
         }
     }
 }
