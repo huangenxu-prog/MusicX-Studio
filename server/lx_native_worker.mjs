@@ -46,8 +46,12 @@ await rpc.remote.inited();
 // This prevents an accidental call to the stock media-proxy extension.
 async function directOnly(){
   const resources=(await ext.getResourceList()).resources??{};
-  const urls=resources.musicUrl??[];
-  return urls.length>0&&urls.every(r=>r.extensionId===extId)&&!(resources.musicSearch??[]).length;
+  // The official host always includes internal WebDAV, which only handles
+  // webdav tracks. Scope this check to the four supported music platforms.
+  const platforms=new Set(['wy','tx','kw','kg']);
+  const urls=(resources.musicUrl??[]).filter(r=>platforms.has(r.id));
+  return [...platforms].every(p=>urls.some(r=>r.id===p&&r.extensionId===extId))
+    &&urls.every(r=>r.extensionId===extId)&&!(resources.musicSearch??[]).length;
 }
 if(!await directOnly())throw Error('Reference host is not dedicated to direct LX');
 const server=net.createServer(socket=>{
