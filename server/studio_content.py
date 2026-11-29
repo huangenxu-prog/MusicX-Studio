@@ -261,7 +261,11 @@ def query(operation,platform,identity,keyword,page,limit):
         return official_query(operation,platform,identity,keyword,page,limit)
     if operation=="playlist":return full_playlist(platform,identity)
     if operation=="search":return search(platform,keyword,page,limit,False)
-    if operation=="album-search":return search(platform,keyword,page,limit,True)
+    if operation=="album-search":
+        if os.environ.get("STUDIO_ALBUM_CATALOG")=="1":
+            from .album_catalog import search as album_search
+            return album_search(platform,keyword,page,limit)
+        return search(platform,keyword,page,limit,True)
     if operation=="playlists":
         return playlist_search(platform,keyword,limit) if platform!="all" else collect_sources(lambda s:playlist_search(s,keyword,limit),limit)
     if operation=="genre":return collect_sources(lambda s:search(s,keyword,1,limit),limit)
@@ -293,6 +297,7 @@ def snapshot(key):
 def content(operation,platform,identity,keyword,page,limit,refresh=False):
     key=cat.dump([operation,platform,identity,keyword,page,limit])
     if official_enabled(operation,keyword):key="official-v1:"+key
+    if operation=="album-search" and os.environ.get("STUDIO_ALBUM_CATALOG")=="1":key="album-v1:"+key
     old=snapshot(key); now=int(time.time())
     # Mutable data may refresh but last-good snapshots are never time-deleted.
     ttl=3600 if operation in ("playlist","scene","genre","chart","daily") else 300
