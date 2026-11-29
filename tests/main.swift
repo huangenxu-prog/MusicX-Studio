@@ -44,3 +44,38 @@ let large = MusicChartFusion.merge(netease: largeWY, qq: largeQQ, limit: 50)
 precondition(large.count == 50 && large.filter { $0.source == .qq }.count == 25)
 precondition(MusicChartFusion.merge(netease: largeWY, qq: largeWY, limit: 50) == largeWY)
 print("Chart fusion regression checks passed")
+
+
+// Four exclusive playback modes, natural end versus manual navigation.
+precondition(PlaybackOrder(stored: 99) == .sequential)
+precondition(PlaybackOrder.sequential.next == .listLoop)
+precondition(PlaybackOrder.listLoop.next == .singleLoop)
+precondition(PlaybackOrder.singleLoop.next == .shuffle)
+precondition(PlaybackOrder.shuffle.next == .sequential)
+precondition(PlaybackOrder.sequential.finishIndex(count: 3, index: 0) == 1)
+precondition(PlaybackOrder.sequential.finishIndex(count: 3, index: 2) == nil)
+precondition(PlaybackOrder.listLoop.finishIndex(count: 3, index: 2) == 0)
+precondition(PlaybackOrder.listLoop.finishIndex(count: 1, index: 0) == 0)
+precondition(PlaybackOrder.singleLoop.finishIndex(count: 3, index: 1) == 1)
+precondition(PlaybackOrder.singleLoop.adjacentIndex(count: 3, index: 1, offset: 1) == 2)
+precondition(PlaybackOrder.listLoop.adjacentIndex(count: 3, index: 0, offset: -1) == 2)
+precondition(PlaybackOrder.sequential.failureIndices(count: 3, index: 2).isEmpty)
+precondition(PlaybackOrder.listLoop.failureIndices(count: 3, index: 2) == [0,1])
+precondition(PlaybackOrder.singleLoop.failureIndices(count: 3, index: 1).isEmpty)
+precondition(PlaybackOrder.sequential.finishIndex(count: 0, index: 0) == nil)
+var visited = Set<Int>()
+var current = 1
+var heard = Set([current])
+for _ in 0..<3 {
+    let options = ShuffleCycle.candidates(in: [1,2,3,4], current: current, visited: &visited)
+    precondition(!options.isEmpty && options.allSatisfy { !heard.contains($0) })
+    current = options[0]
+    visited.insert(current)
+    heard.insert(current)
+}
+precondition(heard.count == 4)
+let secondCycle = ShuffleCycle.candidates(in: [1,2,3,4], current: current, visited: &visited)
+precondition(secondCycle.count == 3 && !secondCycle.contains(current))
+let one = ShuffleCycle.candidates(in: [current], current: current, visited: &visited)
+precondition(one.isEmpty)
+print("Four playback modes, EOF boundaries, failure order and shuffle cycle passed")
