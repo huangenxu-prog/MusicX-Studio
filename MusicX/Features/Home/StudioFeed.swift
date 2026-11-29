@@ -134,13 +134,13 @@ struct StudioDestination {
         self.server = server
     }
 
-    init(item: StudioItem, server: StudioServer) {
+    init(item: StudioItem, server: StudioServer, localArtwork: String? = nil) {
         id = item.id
         title = item.title
         kind = item.kind
         tracks = item.tracks
         artwork = item.artworkURL
-        localArtwork = nil
+        self.localArtwork = localArtwork
         self.item = item
         self.server = server
     }

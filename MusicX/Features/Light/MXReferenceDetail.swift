@@ -1,4 +1,7 @@
 import SwiftUI
+import UIKit
+import CoreImage
+import CoreImage.CIFilterBuiltins
 
 /// Reference screens 07/08/09/10/11: visual presentation with live provider data.
 struct MXReferenceDetail: View {
@@ -11,12 +14,27 @@ struct MXReferenceDetail: View {
     let onFavorite: (MusicSong) -> Void
     let currentTrackID: Int?
     let isPlaying: Bool
+    var onChromeScroll: (Bool) -> Void = { _ in }
 
     @State private var tracks: [MusicSong] = []
     @State private var playlists: [MusicPlaylist] = []
     @State private var isLoading = true
     @State private var errorText: String?
     @State private var chart = "热歌榜"
+    @State private var immersiveImage: UIImage?
+    @State private var immersiveColor = Color(red: 0.12, green: 0.16, blue: 0.22)
+    @State private var descriptionExpanded = false
+
+    static func usesImmersive(_ route: MusicDiscoveryRoute) -> Bool {
+        switch route {
+        case .daily, .featuredPick, .chart, .playlist, .playlistByID: return true
+        case .musicCategory(_, let subtitle, let artwork, _): return subtitle != "歌手" && !artwork.isEmpty
+        case .studio(let dest): return dest.kind != "artist" && dest.kind != "album"
+        default: return false
+        }
+    }
+
+    private var isImmersive: Bool { Self.usesImmersive(route) }
 
     private var isArtist: Bool {
         if case .studio(let dest) = route { return dest.kind == "artist" }
@@ -84,6 +102,7 @@ struct MXReferenceDetail: View {
         case .studio(let dest): return dest.localArtwork
         case .featuredPick: return "studio_featured_favorites"
         case .daily: return "studio_featured_daily"
+        case .chart(let name): return MXStudioChart.allCases.first(where: { $0.route == name }).map { "studio_chart_" + $0.rawValue }
         case .musicCategory(_, _, let artwork, _): return artwork.isEmpty ? nil : artwork
         default: return nil
         }
@@ -108,6 +127,23 @@ struct MXReferenceDetail: View {
     }
 
     var body: some View {
+        Group {
+            if isImmersive { immersivePage }
+            else { standardPage }
+        }
+        .task(id: route.id) { await load() }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .global)
+                .onEnded { gesture in
+                    let dx = gesture.translation.width, dy = gesture.translation.height
+                    guard gesture.startLocation.x <= 36,
+                          dx > 85, dx > abs(dy) * 1.35 else { return }
+                    onBack()
+                }
+        )
+    }
+
+    private var standardPage: some View {
         VStack(spacing: 0) {
             topBar
             ScrollView(showsIndicators: false) {
@@ -152,17 +188,226 @@ struct MXReferenceDetail: View {
             }
         }
         .background(MXLight.background.ignoresSafeArea())
-        .preferredColorScheme(.light)
-        .task(id: route.id) { await load() }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24, coordinateSpace: .global)
-                .onEnded { gesture in
-                    let dx = gesture.translation.width, dy = gesture.translation.height
-                    guard gesture.startLocation.x <= 36,
-                          dx > 85, dx > abs(dy) * 1.35 else { return }
-                    onBack()
+        .environment(\.colorScheme, .light)
+    }
+
+    private var artworkKey: String {
+        fixedArtwork ?? headerCover?.absoluteString ?? ""
+    }
+
+    private var immersiveDescription: String? {
+        if let text = playlistInfo?.description, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
+        if let asset = fixedArtwork, let feature = MXStudioFeatured.allCases.first(where: { $0.asset == asset }) { return feature.subtitle }
+        return nil
+    }
+
+    private var immersivePage: some View {
+        ZStack(alignment: .top) {
+            immersiveColor.ignoresSafeArea()
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    immersiveHeader
+                    if let description = immersiveDescription {
+                        Button { descriptionExpanded.toggle() } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(description).font(.system(size: 15))
+                                    .foregroundStyle(.white.opacity(0.78))
+                                    .lineLimit(descriptionExpanded ? nil : 2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if description.count > 48 {
+                                    Text(descriptionExpanded ? "收起" : "更多")
+                                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                                }
+                            }
+                        }.buttonStyle(.plain).padding(.horizontal, 20).padding(.bottom, 18)
+                    }
+                    if isLoading {
+                        ProgressView("正在加载音乐").tint(.white)
+                            .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 85)
+                    }
+                    if let errorText {
+                        VStack(spacing: 10) {
+                            Text(errorText).font(.system(size: 14)).foregroundStyle(.white.opacity(0.85))
+                            Button("重试") { Task { await load(forceRefresh: true) } }
+                                .buttonStyle(.bordered).tint(.white)
+                        }.frame(maxWidth: .infinity).padding(20)
+                    }
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(tracks.enumerated()), id: \.offset) { _, song in
+                            immersiveTrack(song)
+                        }
+                    }.padding(.horizontal, 20)
+                }.padding(.bottom, 160)
+            }
+            .ignoresSafeArea(edges: .top)
+            .onScrollGeometryChange(for: Int.self) { geometry in
+                Int(max(0, geometry.contentOffset.y + geometry.contentInsets.top) / 12)
+            } action: { old, new in
+                if new <= 1 { onChromeScroll(false) }
+                else if new >= 4 && new > old { onChromeScroll(true) }
+                else if new < old { onChromeScroll(false) }
+            }
+            immersiveNavigation
+        }
+        .environment(\.colorScheme, .dark)
+        .task(id: artworkKey) { await loadImmersiveArtwork() }
+        .onAppear { onChromeScroll(false) }
+    }
+
+    private var immersiveHeader: some View {
+        let width = UIScreen.main.bounds.width
+        return VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                Group {
+                    if let immersiveImage {
+                        Image(uiImage: immersiveImage).resizable().scaledToFill()
+                    } else if let fixedArtwork {
+                        HomeArtwork(name: fixedArtwork)
+                    } else {
+                        immersiveColor.overlay {
+                            Image(systemName: "music.note").font(.system(size: 90, weight: .ultraLight))
+                                .foregroundStyle(.white.opacity(0.24))
+                        }
+                    }
+                }.frame(width: width, height: width * 1.02).clipped()
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .clear, location: 0.54),
+                    .init(color: immersiveColor.opacity(0.35), location: 0.74),
+                    .init(color: immersiveColor, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+            }.frame(width: width, height: width * 1.02).clipped()
+            VStack(spacing: 6) {
+                Text(contentTitle).font(.system(size: 24, weight: .bold))
+                    .multilineTextAlignment(.center).foregroundStyle(.white)
+                Text(playlistInfo?.source.displayName ?? "MusicX Studio")
+                    .font(.system(size: 19)).foregroundStyle(.white.opacity(0.94))
+                if !isLoading {
+                    Text("\(tracks.count) 首歌曲").font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.66))
                 }
-        )
+            }.padding(.horizontal, 20).padding(.top, 4).padding(.bottom, 16)
+            HStack(spacing: 14) {
+                Button {
+                    let shuffled = tracks.shuffled()
+                    if let first = shuffled.first { onPlay(first, shuffled) }
+                } label: {
+                    Image(systemName: "shuffle").font(.system(size: 21, weight: .medium))
+                        .frame(width: 48, height: 48)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }.buttonStyle(.plain).accessibilityLabel("随机播放")
+                Button {
+                    if let first = tracks.first { onPlay(first, tracks) }
+                } label: {
+                    Label("播放", systemImage: "play.fill").font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(immersiveColor)
+                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .background(.white, in: Capsule())
+                }.buttonStyle(.plain).frame(maxWidth: 175)
+                Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
+            }.foregroundStyle(.white)
+                .disabled(tracks.isEmpty)
+                .opacity(tracks.isEmpty ? 0.55 : 1)
+                .padding(.horizontal, 30).padding(.bottom, 20)
+        }
+    }
+
+    private var immersiveNavigation: some View {
+        GlassEffectContainer(spacing: 12) {
+            HStack {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.left").font(.system(size: 21, weight: .medium))
+                        .frame(width: 46, height: 46)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }.buttonStyle(.plain).accessibilityLabel("返回")
+                Spacer()
+                Menu {
+                    if let first = tracks.first {
+                        Button("播放全部", systemImage: "play.fill") { onPlay(first, tracks) }
+                        Button("随机播放", systemImage: "shuffle") {
+                            let shuffled = tracks.shuffled()
+                            if let first = shuffled.first { onPlay(first, shuffled) }
+                        }
+                    }
+                    Button("刷新", systemImage: "arrow.clockwise") { Task { await load(forceRefresh: true) } }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 21, weight: .semibold))
+                        .frame(width: 46, height: 46)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }.accessibilityLabel("更多")
+            }.foregroundStyle(.white).padding(.horizontal, 16).padding(.top, 5)
+        }
+    }
+
+    private func immersiveTrack(_ song: MusicSong) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button { onPlay(song, tracks) } label: {
+                    HStack(spacing: 12) {
+                        MXStudioRemoteCover(url: song.artworkURL)
+                            .frame(width: 48, height: 48).clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(song.title).font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.white).lineLimit(1)
+                            Text(song.artist).font(.system(size: 14))
+                                .foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        if stableID(song) == currentTrackID {
+                            Image(systemName: isPlaying ? "waveform" : "pause.fill")
+                                .font(.system(size: 13)).foregroundStyle(.white)
+                        }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Menu {
+                    Button("播放", systemImage: "play.fill") { onPlay(song, tracks) }
+                    Button(isFavorite(song) ? "取消收藏" : "收藏歌曲",
+                           systemImage: isFavorite(song) ? "heart.slash" : "heart") { onFavorite(song) }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.8)).frame(width: 28, height: 44)
+                }.accessibilityLabel("更多操作：" + song.title)
+            }.padding(.vertical, 5)
+            Rectangle().fill(.white.opacity(0.18)).frame(height: 0.5).padding(.leading, 60)
+        }
+    }
+
+    @MainActor private func loadImmersiveArtwork() async {
+        immersiveImage = nil
+        immersiveColor = Color(red: 0.12, green: 0.16, blue: 0.22)
+        let image: UIImage?
+        if let fixedArtwork {
+            image = UIImage(named: fixedArtwork)
+        } else if let url = headerCover, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 12
+            if let (data, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200 {
+                image = UIImage(data: data)
+            } else { image = nil }
+        } else { image = nil }
+        guard !Task.isCancelled, let image else { return }
+        immersiveImage = image
+        if let input = CIImage(image: image) {
+            let filter = CIFilter.areaAverage()
+            filter.inputImage = input
+            filter.extent = input.extent
+            if let output = filter.outputImage {
+                var rgba = [UInt8](repeating: 0, count: 4)
+                let context = CIContext(options: [.workingColorSpace: NSNull()])
+                rgba.withUnsafeMutableBytes { buffer in
+                    guard let address = buffer.baseAddress else { return }
+                    context.render(output, toBitmap: address, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                   format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+                }
+                let r = Double(rgba[0]) / 255, g = Double(rgba[1]) / 255, b = Double(rgba[2]) / 255
+                let peak = max(r, max(g, b))
+                let scale = peak > 0.38 ? 0.38 / peak : 1
+                immersiveColor = Color(red: max(0.035, r * scale), green: max(0.035, g * scale), blue: max(0.035, b * scale))
+            }
+        }
     }
 
     private var topBar: some View {

@@ -46,3 +46,7 @@
 - Fixed home layout: 8 portrait 3:4 features at 434/709 screen width, all other shelves square at 283/709. 20pt inset, 12pt card gap, 38pt section gap. Approved section order, real remote song/artist artwork only; neutral missing-art placeholder.
 - Featured entry actions reuse real local history/favorites, server home feed and existing catalog. Radio is a finite artist-matched queue with feed fallback, not a continuous recommendation service. Discover excludes locally known titles/artists; no invented content. Immersive detail and scroll-collapsing chrome remain separate follow-up work.
 - Remove old ZIP and remaining old home images, validate only 28 editorial sets in CI. No server/playback engine changes. test branch only; compile/device validation pending.
+
+## Immersive playlist and glass chrome
+- Home editorial content, asset catalog and card geometry unchanged. Home and immersive detail now overlay the existing native glass chrome over scrollable content, with bottom clearance and direction-based collapse/expand when a track is active. Other tabs retain safe-area layout.
+- Playlist/daily/favorite/category/chart detail uses existing fixed/remote artwork, full-width hero, derived dark background, white track list, play and shuffled queue, back and more controls; existing load/favorite/play services retained. No sharing/login or unsupported playlist-save action; no fabricated update time. Artist/album/grid views retain previous design. No server changes. Build and device validation pending.

@@ -128,6 +128,13 @@ private struct MusicXPageBackground: View {
 struct ContentView: View {
     @AppStorage("studioServer") private var studioAddress = StudioServer.defaultAddress
     @State private var studioFeed: StudioFeed?
+    @State private var homeChromeCollapsed = false
+    @State private var detailChromeCollapsed = false
+
+    private var studioImmersiveActive: Bool {
+        guard appearanceMode == "light", !isPlayerPresented, let route = discoveryRoute else { return false }
+        return MXReferenceDetail.usesImmersive(route)
+    }
     @State private var studioOrigin: URL?
     @State private var studioRefreshToken: UUID?
 
@@ -313,7 +320,7 @@ struct ContentView: View {
 
     var body: some View {
         finalAppView
-            .preferredColorScheme(appearanceMode == "light" ? .light : .dark)
+            .preferredColorScheme(studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
     }
 
     private var finalAppView: some View {
@@ -488,7 +495,7 @@ struct ContentView: View {
 
     private var playbackView: some View {
         appContent
-            .preferredColorScheme(appearanceMode == "light" ? .light : .dark)
+            .preferredColorScheme(studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
             .confirmationDialog("播放设置", isPresented: $isSettingsAlertPresented, titleVisibility: .visible) {
                 Button("标准音质 · 128 kbps") { playbackQualityRaw = MusicQuality.standard.rawValue }
                 Button("取消", role: .cancel) { }
@@ -524,10 +531,14 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.20), value: selectedTab)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !(selectedTab == .search && searchFieldFocused) {
+            if selectedTab != .home && !(selectedTab == .search && searchFieldFocused) {
                 lightChrome
             }
         }
+        .overlay(alignment: .bottom) {
+            if selectedTab == .home { lightChrome }
+        }
+        .onChange(of: selectedTab) { _, _ in homeChromeCollapsed = false }
     }
 
     @ViewBuilder
@@ -557,11 +568,23 @@ struct ContentView: View {
                         isFavorite: { track in favorites.contains(stableSongID(track)) },
                         onFavorite: { track in toggleFavorite(appSong(from: track)) },
                         currentTrackID: currentSong?.id,
-                        isPlaying: playerStore.isPlaying
+                        isPlaying: playerStore.isPlaying,
+                        onChromeScroll: { collapsed in
+                            withAnimation(.easeInOut(duration: 0.22)) { detailChromeCollapsed = collapsed }
+                        }
                     )
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        studioChrome(selection: "歌单", fromDetail: true)
+                        if !MXReferenceDetail.usesImmersive(route) {
+                            studioChrome(selection: selectedTab.rawValue, fromDetail: true)
+                        }
                     }
+                    .overlay(alignment: .bottom) {
+                        if MXReferenceDetail.usesImmersive(route) {
+                            studioChrome(selection: selectedTab.rawValue, fromDetail: true)
+                                .environment(\.colorScheme, .dark)
+                        }
+                    }
+                    .onAppear { detailChromeCollapsed = false }
                 } else {
                     MusicDiscoveryPage(
                 route: route,
@@ -766,7 +789,15 @@ struct ContentView: View {
                         }.buttonStyle(.plain).accessibilityLabel("设置")
                     }.padding(.horizontal, MXStudioEditorialMetrics.inset)
                     studioHomeSections
-                }.padding(.top, 12).padding(.bottom, 28)
+                }.padding(.top, 12).padding(.bottom, 160)
+            }
+            .onScrollGeometryChange(for: Int.self) { geometry in
+                Int(max(0, geometry.contentOffset.y + geometry.contentInsets.top) / 12)
+            } action: { old, new in
+                let collapse = new >= 4 && new > old
+                if collapse || new < old || new <= 1 {
+                    withAnimation(.easeInOut(duration: 0.22)) { homeChromeCollapsed = collapse }
+                }
             }
             .refreshable { await refreshGlobalCatalog() }
             .background(Color.white)
@@ -866,7 +897,13 @@ struct ContentView: View {
             isResolving: isResolvingSong || playerStore.isBuffering,
             onPlayer: { isPlayerPresented = true },
             onPlayPause: { toggleCurrentPlayback() },
-            onNext: { stepSong(by: 1) }
+            onNext: { stepSong(by: 1) },
+            collapsed: fromDetail ? detailChromeCollapsed : (selectedTab == .home && homeChromeCollapsed),
+            onExpand: {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    if fromDetail { detailChromeCollapsed = false } else { homeChromeCollapsed = false }
+                }
+            }
         )
     }
 
@@ -1044,7 +1081,7 @@ struct ContentView: View {
         if let server = StudioServer(studioAddress),
            let section = studioFeed?.sections.first(where: { $0.type == "charts" }),
            let item = section.items.first(where: { $0.title.contains(chart.match) }) {
-            let dest = StudioDestination(item: item, server: server)
+            let dest = StudioDestination(item: item, server: server, localArtwork: "studio_chart_" + chart.rawValue)
             if play {
                 Task { @MainActor in
                     let tracks = (try? await dest.load()) ?? []

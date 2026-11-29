@@ -303,60 +303,100 @@ struct MXStudioHomeChrome: View {
     let onPlayer: () -> Void
     let onPlayPause: () -> Void
     let onNext: () -> Void
-    var body: some View {
-        GlassEffectContainer(spacing: 8) {
-        VStack(spacing: 8) {
-            if let now {
-                HStack(spacing: 8) {
-                    Button(action: onPlayer) {
-                        HStack(spacing: 9) {
-                            MXLightArtwork(url: now.artworkURL, size: 46)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(now.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                                Text(now.artist).font(.system(size: 13)).foregroundStyle(Color.gray).lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    Button(action: onPlayPause) {
-                        Group {
-                            if isResolving { ProgressView() }
-                            else { Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: 23, weight: .semibold)) }
-                        }.frame(width: 36, height: 44)
-                    }.buttonStyle(.plain).accessibilityLabel(isPlaying ? "暂停" : "播放")
-                    Button(action: onNext) {
-                        Image(systemName: "forward.fill").font(.system(size: 23, weight: .semibold))
-                            .frame(width: 36, height: 44)
-                    }.buttonStyle(.plain).accessibilityLabel("下一首")
-                }.foregroundStyle(Color.black)
-                    .padding(.horizontal, 15).frame(height: 62)
-                    .glassEffect(.regular, in: .capsule)
-                    .padding(.horizontal, 12)
-            }
-            HStack {
-                HStack(spacing: 0) {
-                    tab("首页", symbol: "house.fill")
-                    tab("歌单", symbol: "music.note")
-                    tab("音乐库", symbol: "music.note.list")
-                }.frame(maxWidth: .infinity).frame(height: 56)
-                    .glassEffect(.regular, in: .capsule)
-                Spacer(minLength: 12)
-                Button { onTab("搜索") } label: {
-                    Image(systemName: "magnifyingglass").font(.system(size: 25, weight: .medium))
-                        .foregroundStyle(selectedTab == "搜索" ? Color.blue : Color.black).frame(width: 56, height: 56)
-                        .glassEffect(.regular, in: .circle)
-                }.buttonStyle(.plain).accessibilityLabel("搜索")
-            }.padding(.horizontal, 18)
-        }.padding(.bottom, 3)
+    var collapsed = false
+    var onExpand: () -> Void = {}
+    @Environment(\.colorScheme) private var scheme
+
+    private var ink: Color { scheme == .dark ? .white : .black }
+    private var muted: Color { scheme == .dark ? .white.opacity(0.72) : .gray }
+    private var selectedColor: Color { .blue }
+    private var symbol: String {
+        switch selectedTab {
+        case "歌单": "music.note"
+        case "音乐库": "music.note.list"
+        default: "house.fill"
         }
     }
+
+    var body: some View {
+        GlassEffectContainer(spacing: 8) {
+            if collapsed, let now {
+                HStack(spacing: 10) {
+                    Button(action: onExpand) {
+                        Image(systemName: symbol).font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(selectedColor).frame(width: 52, height: 52)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                    }.buttonStyle(.plain).accessibilityLabel("展开导航")
+                    player(now, compact: true)
+                    searchButton(size: 52)
+                }.padding(.horizontal, 18)
+            } else {
+                VStack(spacing: 8) {
+                    if let now {
+                        player(now, compact: false).padding(.horizontal, 18)
+                    }
+                    HStack(spacing: 12) {
+                        HStack(spacing: 0) {
+                            tab("首页", symbol: "house.fill")
+                            tab("歌单", symbol: "music.note")
+                            tab("音乐库", symbol: "music.note.list")
+                        }.padding(3).frame(maxWidth: .infinity).frame(height: 56)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                        searchButton(size: 56)
+                    }.padding(.horizontal, 18)
+                }
+            }
+        }.padding(.bottom, 3)
+    }
+
+    private func player(_ now: MXLightTrack, compact: Bool) -> some View {
+        HStack(spacing: 6) {
+            Button(action: onPlayer) {
+                HStack(spacing: 8) {
+                    MXLightArtwork(url: now.artworkURL, size: compact ? 38 : 46)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(now.title).font(.system(size: compact ? 13 : 15, weight: .semibold)).lineLimit(1)
+                        Text(now.artist).font(.system(size: compact ? 11 : 13)).foregroundStyle(muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button(action: onPlayPause) {
+                Group {
+                    if isResolving { ProgressView() }
+                    else { Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: compact ? 20 : 23, weight: .semibold)) }
+                }.frame(width: compact ? 30 : 36, height: 44)
+            }.buttonStyle(.plain).accessibilityLabel(isPlaying ? "暂停" : "播放")
+            if !compact {
+                Button(action: onNext) {
+                    Image(systemName: "forward.fill").font(.system(size: 23, weight: .semibold))
+                        .frame(width: 36, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("下一首")
+            }
+        }.foregroundStyle(ink)
+            .padding(.horizontal, compact ? 9 : 14).frame(height: compact ? 52 : 62)
+            .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    private func searchButton(size: CGFloat) -> some View {
+        Button { onTab("搜索") } label: {
+            Image(systemName: "magnifyingglass").font(.system(size: 25, weight: .medium))
+                .foregroundStyle(selectedTab == "搜索" ? selectedColor : ink)
+                .frame(width: size, height: size)
+                .glassEffect(.regular.interactive(), in: .circle)
+        }.buttonStyle(.plain).accessibilityLabel("搜索")
+    }
+
     private func tab(_ name: String, symbol: String) -> some View {
         Button { onTab(name) } label: {
             VStack(spacing: 2) {
                 Image(systemName: symbol).font(.system(size: 22, weight: .medium))
                 Text(name).font(.system(size: 11, weight: .medium))
-            }.foregroundStyle(selectedTab == name ? Color.blue : Color.black)
-                .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+            }.foregroundStyle(selectedTab == name ? selectedColor : ink)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    if selectedTab == name { Capsule().fill(ink.opacity(0.08)) }
+                }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selectedTab == name ? .isSelected : [])
     }
 }
