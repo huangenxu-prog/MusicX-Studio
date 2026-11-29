@@ -492,3 +492,22 @@ class OfficialMediaTest(unittest.TestCase):
             self.assertFalse(CACHE)
         finally:
             CACHE.clear()
+
+
+class AlbumCatalogTest(unittest.TestCase):
+    def test_album_route_opt_in(self):
+        from .studio_content import query
+        with patch.dict(os.environ, STUDIO_OFFICIAL_METADATA="1", STUDIO_ALBUM_CATALOG="1"):
+            with patch("server.album_catalog.search",return_value=[]) as f:
+                query("album-search","kw","","1989",1,50)
+                f.assert_called_once_with("kw","1989",1,50)
+
+    def test_album_catalog_preserves_kugou_identity(self):
+        from .album_catalog import search
+        from types import SimpleNamespace
+        row={"source":"kg","sourceID":"123","title":"Track","artist":"Artist","album":"Album","albumID":"456","hash":"a"*32}
+        with patch("server.album_catalog.subprocess.run",return_value=SimpleNamespace(stdout=json.dumps([row]).encode())):
+            self.assertEqual(search("kg","Album",1,10),[row])
+        row["sourceID"]="a"*32
+        with patch("server.album_catalog.subprocess.run",return_value=SimpleNamespace(stdout=json.dumps([row]).encode())):
+            with self.assertRaises(ValueError):search("kg","Album",1,10)
