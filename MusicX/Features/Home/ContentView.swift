@@ -802,16 +802,22 @@ struct ContentView: View {
             .refreshable { await refreshGlobalCatalog() }
             .background(Color.white)
         case .playlists:
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 22) {
-                    Text("歌单").font(.system(size: 36, weight: .bold))
-                        .padding(.horizontal, 18)
-                    MXStudioCoverGrid(title: "推荐歌单", covers: MXStudioCover.scenes,
-                                      onOpen: openStudioCover)
-                    MXStudioCoverGrid(title: "音乐分类", covers: MXStudioCover.categories,
-                                      onOpen: openStudioCover)
-                }.padding(.top, 12).padding(.bottom, 18)
-            }.background(Color.white)
+            MXStudioPlaylistPage(
+                serverItems: StudioServer(studioAddress) != nil
+                    ? (studioFeed?.sections.filter { $0.type == "playlists" }.flatMap(\.items) ?? [])
+                    : [],
+                fallbackPlaylists: homeOfficialCollections,
+                onOpenTheme: { title, asset, keyword in
+                    pushLightRoute(.musicCategory(title: title, subtitle: "场景歌单",
+                                                   artwork: asset, keyword: keyword))
+                },
+                onOpenStudio: { item in
+                    if let server = StudioServer(studioAddress) {
+                        pushLightRoute(.studio(StudioDestination(item: item, server: server)))
+                    }
+                },
+                onOpenPlaylist: { playlist in pushLightRoute(.playlistByID(playlist)) }
+            )
         case .search:
             MXLightSearch(
                 searchText: $searchText, songs: filteredSongs.map(lightSong),
