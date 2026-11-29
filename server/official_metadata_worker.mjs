@@ -40,7 +40,7 @@ ws.addEventListener('close',()=>{rpc.destroy();process.exit(1);});
 const ext=rpc.createRemoteGroup('extension',{timeout:30000});
 
 const platforms=['wy','tx','kg','kw'];
-const required=['musicSearch','songlistSearch','songlist','topSongs'];
+const required=['musicSearch','songlistSearch','songlist','topSongs','musicPic','musicLyric'];
 const loaded=(await ext.getExtensionList()).find(e=>e.id===extId);
 if(!loaded?.loaded||loaded.version!=='0.4.11')throw Error('Official metadata extension not ready');
 await rpc.remote.inited();
@@ -53,7 +53,7 @@ for(let i=0;i<40;i++){
   await new Promise(r=>setTimeout(r,250));
 }
 if(!ready)throw Error('Metadata resources not ready');
-const actions=new Set(['musicSearch','songlistSearch','songlistDetail','topSongs','topSongsDate','topSongsDetail']);
+const actions=new Set(['musicSearch','songlistSearch','songlistDetail','topSongs','topSongsDate','topSongsDetail','songlist','getMusicPic','getMusicLyric']);
 function params(r){
   if(!actions.has(r.action)||!platforms.includes(r.source))throw Error('Unsupported metadata action');
   const p={source:r.source,extensionId:extId};
@@ -70,6 +70,24 @@ function params(r){
   if(r.action==='songlistSearch')str('keyword');
   if(['songlistDetail','topSongsDate','topSongsDetail'].includes(r.action))str('id');
   if(r.action==='topSongsDetail')str('date',false);
+  if(r.action==='songlist'){
+    if(!['wy','tx'].includes(r.source)||r.sort!==(r.source==='wy'?'hot':'-1')||r.tag!==''||r.page!==1)throw Error('Unsupported featured list');
+    p.sort=r.sort;p.tag='';p.page=1;
+  }
+  if(['getMusicPic','getMusicLyric'].includes(r.action)){
+    const info=r.musicInfo,m=info?.meta;
+    if(info?.isLocal!==false||m?.source!==r.source||!['string','number'].includes(typeof m.musicId)||!String(m.musicId).trim()||String(m.musicId).length>128)throw Error('Invalid metadata identity');
+    if(typeof info.name!=='string'||!info.name||info.name.length>512||typeof info.singer!=='string'||info.singer.length>512)throw Error('Invalid track text');
+    // Keep only actual platform identity fields. Never accept file paths, URLs or proxy arguments.
+    const meta={source:r.source,musicId:m.musicId,qualitys:{},createTime:0,posTime:0,updateTime:0};
+    for(const key of ['albumName','albumId','albumMid','songId','strMediaMid','hash','albumAudioId','_interval']){
+      const v=m[key];if(v==null)continue;
+      if((typeof v==='string'&&v.length<=512)||(typeof v==='number'&&Number.isFinite(v)))meta[key]=v;
+      else throw Error('Invalid metadata field');
+    }
+    p.musicInfo={id:r.source+'_'+String(m.musicId),isLocal:false,name:info.name,singer:info.singer,interval:typeof info.interval==='string'&&/^\d{1,4}:\d{2}$/.test(info.interval)?info.interval:null,meta};
+    p.isRefresh=true;
+  }
   return p;
 }
 let inflight=0;
