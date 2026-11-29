@@ -780,7 +780,7 @@ struct ContentView: View {
         switch selectedTab {
         case .home:
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 38) {
+                VStack(alignment: .leading, spacing: 30) {
                     HStack {
                         Text("首页").font(.system(size: 36, weight: .bold))
                         Spacer()
