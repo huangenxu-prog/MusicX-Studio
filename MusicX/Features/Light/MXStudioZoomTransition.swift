@@ -42,9 +42,7 @@ private struct MXStudioCoverSource: ViewModifier {
     let radius: CGFloat
     @ViewBuilder func body(content: Content) -> some View {
         if let namespace, let sourceID {
-            content.matchedTransitionSource(id: sourceID, in: namespace) { source in
-                source.cornerRadius(radius)
-            }
+            content.matchedTransitionSource(id: sourceID, in: namespace)
         } else { content }
     }
 }
