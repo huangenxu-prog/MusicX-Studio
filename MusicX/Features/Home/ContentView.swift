@@ -516,7 +516,7 @@ struct ContentView: View {
     private var appContent: some View {
         ZStack {
             if appearanceMode == "light" {
-                MXLight.background.ignoresSafeArea()
+                (selectedTab == .home ? Color.white : MXLight.background).ignoresSafeArea()
             } else {
                 MusicXPageBackground()
             }
@@ -541,7 +541,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.20), value: selectedTab)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !(selectedTab == .search && searchFieldFocused) {
+            if !(selectedTab == .search && searchFieldFocused) && !(selectedTab == .home && appearanceMode == "light") {
                 if appearanceMode == "light" {
                     lightChrome
                 } else {
@@ -562,6 +562,20 @@ struct ContentView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if appearanceMode == "light" && selectedTab == .home {
+                MXStudioHomeChrome(
+                    selectedTab: selectedTab.rawValue,
+                    onTab: { name in
+                        if let tab = MainTab.allCases.first(where: { $0.rawValue == name }) { selectedTab = tab }
+                    },
+                    now: currentSong.map(lightSong), isPlaying: playerStore.isPlaying,
+                    isResolving: isResolvingSong || playerStore.isBuffering,
+                    onPlayer: { isPlayerPresented = true },
+                    onPlayPause: { toggleCurrentPlayback() }, onNext: { stepSong(by: 1) }
+                )
+            }
+        }
     }
 
     @ViewBuilder
@@ -574,6 +588,7 @@ struct ContentView: View {
                                         removal: .move(edge: .trailing)))
                 .zIndex(25)
         }
+
     }
 
     @ViewBuilder
@@ -800,7 +815,7 @@ struct ContentView: View {
         case .home:
             MXLightHome(
                 usesStudio: studioFeed != nil,
-                published: { publishedSections(light: true) },
+                published: { studioHomeSections },
                 songs: songs.map(lightSong), collections: homeOfficialCollections.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
                 onDaily: { discoveryRoute = .daily },
@@ -1062,6 +1077,71 @@ struct ContentView: View {
             .allowsHitTesting(false)
         }
         .ignoresSafeArea(edges: .top)
+    }
+
+    @ViewBuilder
+    private var studioHomeSections: some View {
+        if let feed = studioFeed, let server = StudioServer(studioAddress) {
+            let sections = feed.sections.filter { !$0.items.isEmpty }
+            let daily = sections.first { $0.type == "daily" }
+            let radio = sections.first { $0.type == "radio" }
+            let new = sections.first { $0.type == "new" }
+            let charts = sections.first { $0.type == "charts" }
+            MXStudioHomeHero(
+                onDaily: {
+                    if let daily { discoveryRoute = .studio(StudioDestination(section: daily, server: server)) }
+                    else { discoveryRoute = .daily }
+                },
+                onDailyPlay: {
+                    let queue = daily?.items.compactMap(\.song) ?? []
+                    if let first = queue.first { playCollectionTrack(first, in: queue) }
+                    else { discoveryRoute = .daily }
+                },
+                onRadio: {
+                    let queue = (radio?.items.compactMap(\.song) ?? []).shuffled()
+                    if let first = queue.first { playCollectionTrack(first, in: queue) }
+                    else if let radio { discoveryRoute = .studio(StudioDestination(section: radio, server: server)) }
+                }
+            )
+            if let new {
+                let tracks = new.items.compactMap(\.song)
+                MXStudioHomeSongs(title: new.name,
+                    songs: Array(tracks.prefix(6)).map { lightSong(appSong(from: $0)) },
+                    onMore: { discoveryRoute = .studio(StudioDestination(section: new, server: server)) },
+                    onSong: { id in
+                        if let song = tracks.first(where: { stableSongID($0) == id }) { playCollectionTrack(song, in: tracks) }
+                    })
+            }
+            if let charts {
+                VStack(alignment: .leading, spacing: 12) {
+                    MXStudioHomeTitle(title: charts.name, onMore: {
+                        discoveryRoute = .charts
+                    })
+                    let width = max(1, (UIScreen.main.bounds.width - 56) / 3)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 10) {
+                            ForEach(Array(charts.items.enumerated()), id: \.element.id) { index, item in
+                                Button {
+                                    discoveryRoute = .studio(StudioDestination(item: item, server: server))
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HomeArtwork(name: item.title.contains("飙升") ? "chart_rising" : item.title.contains("新歌") ? "chart_new" : "chart_hot")
+                                            .frame(width: width, height: width)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                                        Text(item.title).font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Color.black).lineLimit(1)
+                                    }.frame(width: width, alignment: .leading)
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }.padding(.horizontal, 18)
+            }
+            ForEach(sections.filter { !["radio", "daily", "new", "charts"].contains($0.type) }) { section in
+                publishedSection(section, server: server, light: true)
+                    .padding(.horizontal, 18)
+            }
+        }
     }
 
     @ViewBuilder
