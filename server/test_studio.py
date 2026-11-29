@@ -422,3 +422,42 @@ class StudioContentArchitectureTest(unittest.TestCase):
             self.assertEqual((rows[0]["songId"],rows[0]["strMediaMid"]),(42,"media"))
         with patch("server.providers.qq_catalog",return_value={"body":{"songlist":{"list":[{"dissid":123,"dissname":"List","songnum":300}]}}}):
             self.assertEqual(playlist_search("tx","List",10)[0]["trackCount"],300)
+
+
+class OfficialMetadataGatewayTest(unittest.TestCase):
+    def test_normalize_identity(self):
+        from .official_metadata import song
+        raw={"name":"Fixture","singer":"Artist","interval":"03:15","isLocal":False,
+             "meta":{"source":"tx","musicId":"mid","songId":42,"strMediaMid":"media","albumMid":"album",
+                     "albumId":7,"qualitys":{"128k":{"sizeStr":"3 MB"}}}}
+        item=song("tx",raw)
+        self.assertEqual((item["sourceID"],item["songId"],item["strMediaMid"],item["duration"]),("mid",42,"media",195))
+        with self.assertRaises(ValueError):song("wy",raw)
+
+    def test_official_routing_and_legacy_kg_id(self):
+        from .studio_content import query,official_enabled
+        with patch.dict(os.environ,STUDIO_OFFICIAL_METADATA="1"):
+            with patch("server.official_metadata.full_playlist",return_value=[]) as f:
+                query("playlist","kg","123","",1,50)
+                f.assert_called_once_with("kg","id_123")
+            self.assertFalse(official_enabled("daily",""))
+            self.assertFalse(official_enabled("album-search","Album"))
+            self.assertFalse(official_enabled("playlists",""))
+            with patch("server.official_metadata.search",return_value=[]) as f:
+                query("search","tx","","hello",1,10)
+                f.assert_called_once_with("tx","hello",1,10)
+
+    def test_official_rejects_incomplete_collection(self):
+        from .official_metadata import full_playlist
+        row={"name":"Track","singer":"Artist","isLocal":False,"meta":{"source":"wy","musicId":"1"}}
+        with patch("server.official_metadata.request",return_value={"list":[row],"total":2}):
+            with self.assertRaises(ValueError):full_playlist("wy","123")
+
+    def test_official_cache_isolated(self):
+        from .studio_content import content
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,STUDIO_DB=tmp+"/db",STUDIO_OFFICIAL_METADATA="0"):
+            with patch("server.studio_content.query",return_value=[song("wy","1")]):
+                content("search","wy","","test",1,10)
+            with patch.dict(os.environ,STUDIO_OFFICIAL_METADATA="1"),patch("server.studio_content.query",return_value=[song("wy","2")]) as f:
+                self.assertEqual(content("search","wy","","test",1,10)[0]["sourceID"],"2")
+                f.assert_called_once()
