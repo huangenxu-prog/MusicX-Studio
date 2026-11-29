@@ -44,7 +44,17 @@ def song(source,row):
     rid=str(meta["musicId"])
     out=dict(source=source,sourceID=rid,kind="song",title=row["name"],artist=row.get("singer") or "",
              album=meta.get("albumName") or "",duration=duration(row.get("interval")),lyricID=rid)
-    for key in ("songId","strMediaMid","albumMid","hash","albumAudioId","qualitys"):
+    # Match the Swift Codable contract: songId is Int?, while IDs/hash/mids are String?.
+    raw_id=meta.get("songId")
+    if not isinstance(raw_id,bool) and isinstance(raw_id,(str,int)):
+        try:
+            song_id=int(raw_id)
+            if 0<song_id<=9223372036854775807:out["songId"]=song_id
+        except ValueError:pass
+    for key in ("strMediaMid","albumMid","hash"):
+        value=meta.get(key)
+        if isinstance(value,str) and value:out[key]=value
+    for key in ("albumAudioId","qualitys"):
         if meta.get(key) is not None:out[key]=meta[key]
     if meta.get("albumId") is not None:out["albumID"]=str(meta["albumId"])
     if artwork(meta.get("picUrl")):out["artworkURL"]=meta["picUrl"]
