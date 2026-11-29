@@ -24,6 +24,18 @@ fi
 systemctl stop musicxstudio-lx-audit.timer 2>/dev/null || true
 id "$account" >/dev/null 2>&1 || useradd --system --home-dir "$state/host" --shell /usr/sbin/nologin "$account"
 install -d -m 0755 "$base" "$report"
+# Production release is private to musicxref. Copy code and RPC dependencies
+# into an independent, root-owned release readable only by the audit group.
+for pair in "anylisten/v0.12.1:runtime" "rpc-client:rpc-client"; do
+    src="/opt/musicxstudio-reference/${pair%%:*}"
+    dst="$base/${pair##*:}"
+    install -d -m 0750 -g "$account" "$dst"
+    cp -a "$src/." "$dst/"
+    chown -hR root:"$account" "$dst"
+    chmod -R g+rX,o-rwx "$dst"
+done
+runuser -u "$account" -- test -r "$base/runtime/index.cjs"
+runuser -u "$account" -- test -r "$base/rpc-client/package.json"
 install -d -m 0700 "$state"
 install -d -m 0750 -g "$account" "$state/input"
 install -d -m 0700 -o "$account" -g "$account" "$state/host"
@@ -85,7 +97,7 @@ const data='/var/lib/musicxstudio-lx-audit/host', extId='musicxstudio-lx-direct'
 const input=JSON.parse(fs.readFileSync('/var/lib/musicxstudio-lx-audit/input/job.json','utf8'));
 const cfg=createRequire(import.meta.url)(data+'/config.cjs');
 if(String(cfg.port)!=='9502'||cfg.bindIp!=='127.0.0.1')throw Error('AUDIT_CONFIG_INVALID');
-const req=createRequire('/opt/musicxstudio-reference/rpc-client/package.json');
+const req=createRequire('/opt/musicxstudio-lx-audit/rpc-client/package.json');
 const lib=await import(pathToFileURL(req.resolve('message2call')).href);
 const hash=(type,value)=>createHash(type).update(value).digest('hex');
 const salt=randomBytes(16).toString('hex');
@@ -394,7 +406,9 @@ def main():
         for _ in range(90):
             try:
                 with urlopen("http://127.0.0.1:9502/",timeout=2):break
-            except OSError:time.sleep(1)
+            except OSError:
+                if subprocess.run(["systemctl","is-active","--quiet",HOST]).returncode:raise RuntimeError("audit host exited before readiness")
+                time.sleep(1)
         else:raise RuntimeError("audit host startup failed")
         # Dedicated user has read access to the prepared job but not production data.
         p=subprocess.run(["runuser","-u","musicxaudit","--","node",str(BASE/"audit.mjs")],
@@ -441,12 +455,12 @@ After=network-online.target
 Type=simple
 User=$account
 Group=$account
-WorkingDirectory=/opt/musicxstudio-reference/anylisten/v0.12.1
+WorkingDirectory=$base/runtime
 Environment=NODE_ENV=production
 Environment=DATA_PATH=$state/host
 Environment=BIND_IP=127.0.0.1
 Environment=PORT=9502
-ExecStart=$node /opt/musicxstudio-reference/anylisten/v0.12.1/index.cjs
+ExecStart=$node $base/runtime/index.cjs
 Restart=no
 PrivateTmp=yes
 NoNewPrivileges=yes
