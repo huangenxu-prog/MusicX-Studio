@@ -79,14 +79,20 @@ struct MXStudioPlaylistPage: View {
             case .platform(let playlist): playlist.artworkURL
             }
         }
+        var source: MusicSource? {
+            switch self {
+            case .studio(let item): item.source
+            case .platform(let playlist): playlist.source
+            }
+        }
         var subtitle: String {
             switch self {
             case .studio: "MusicX Studio 推荐"
             case .platform(let playlist):
                 if let count = playlist.trackCount, count > 0 {
-                    playlist.source.displayName + " · " + String(count) + " 首"
+                    String(count) + " 首"
                 } else {
-                    playlist.source.displayName
+                    "歌单"
                 }
             }
         }
@@ -231,7 +237,10 @@ struct MXStudioPlaylistPage: View {
                 Text(entry.title).font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.black).lineLimit(2, reservesSpace: true)
                     .padding(.top, 2)
-                Text(entry.subtitle).font(.system(size: 12)).foregroundStyle(.gray).lineLimit(1)
+                HStack(spacing: 5) {
+                    MXStudioSourceMark(source: entry.source)
+                    Text(entry.subtitle).font(.system(size: 12)).foregroundStyle(.gray).lineLimit(1)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(.plain).accessibilityLabel(entry.title)
     }

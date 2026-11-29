@@ -821,15 +821,11 @@ struct ContentView: View {
         case .search:
             MXLightSearch(
                 searchText: $searchText, songs: filteredSongs.map(lightSong),
-                qqSongs: (searchResultsBySource[.qq] ?? []).map(lightSong),
-                neteaseSongs: (searchResultsBySource[.netease] ?? []).map(lightSong),
-                qqError: searchErrorsBySource[.qq],
-                neteaseError: searchErrorsBySource[.netease],
                 playlists: lightSearchPlaylistResults.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
                 isLoading: isSearching, onScene: openLightScene,
-                onSong: { id, sourceName in
-                    playLightSearchResult(id, from: sourceName)
+                onSong: { id in
+                    playLightSearchResult(id, from: "全部来源")
                 },
                 isFavorite: { id in favorites.contains(id) },
                 onFavorite: { id in

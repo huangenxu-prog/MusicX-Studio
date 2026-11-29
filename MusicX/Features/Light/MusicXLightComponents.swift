@@ -179,10 +179,13 @@ struct MXLightTrackRow: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(studioPalette ? Color.black : MXLight.ink)
                             .lineLimit(1)
-                        Text(track.artist)
-                            .font(.system(size: 12))
-                            .foregroundStyle(studioPalette ? Color.gray : MXLight.muted)
-                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Text(track.artist)
+                                .font(.system(size: 12))
+                                .foregroundStyle(studioPalette ? Color.gray : MXLight.muted)
+                                .lineLimit(1)
+                            MXStudioSourceMark(source: track.source)
+                        }
                     }
                     Spacer(minLength: 2)
                 }
@@ -406,22 +409,17 @@ struct MXStudioHomeChrome: View {
 struct MXLightSearch: View {
     @Binding var searchText: String
     let songs: [MXLightTrack]
-    let qqSongs: [MXLightTrack]
-    let neteaseSongs: [MXLightTrack]
-    let qqError: String?
-    let neteaseError: String?
     let playlists: [MXLightCollection]
     let currentTrackID: Int?
     let isPlaying: Bool
     let isLoading: Bool
     let onScene: (String) -> Void
-    let onSong: (Int, String) -> Void
+    let onSong: (Int) -> Void
     let isFavorite: (Int) -> Bool
     let onFavorite: (Int) -> Void
     let onAlbum: (String, String) -> Void
     let onArtist: (String) -> Void
     let onPlaylist: (String) -> Void
-    @State private var selectedSource = "全部来源"
     @State private var showAllSongs = false
     @State private var showSearchHistory = false
     @State private var confirmClearHistory = false
@@ -431,28 +429,8 @@ struct MXLightSearch: View {
         (try? JSONDecoder().decode([String].self, from: Data(searchHistoryJSON.utf8))) ?? []
     }
 
-    private var sourceError: String? {
-        switch selectedSource {
-        case "QQ 音乐": qqError
-        case "网易云": neteaseError
-        default: nil
-        }
-    }
-
-    private var visibleSongs: [MXLightTrack] {
-        switch selectedSource {
-        case "QQ 音乐": qqSongs
-        case "网易云": neteaseSongs
-        default: songs
-        }
-    }
-    private var visiblePlaylists: [MXLightCollection] {
-        switch selectedSource {
-        case "QQ 音乐": playlists.filter { $0.source == .qq }
-        case "网易云": playlists.filter { $0.source == .netease }
-        default: playlists
-        }
-    }
+    private var visibleSongs: [MXLightTrack] { songs }
+    private var visiblePlaylists: [MXLightCollection] { playlists }
     private var artists: [MXLightTrack] {
         var seen = Set<String>()
         return visibleSongs.filter { !$0.artist.isEmpty && seen.insert($0.artist).inserted }
@@ -511,23 +489,6 @@ struct MXLightSearch: View {
                 .padding(.horizontal, 16)
                 .frame(height: 46)
                 .background(Color(uiColor: .systemGray6), in: Capsule())
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 9) {
-                        ForEach(["全部来源", "QQ 音乐", "网易云"], id: \.self) { name in
-                            Button { selectedSource = name } label: {
-                                Text(name)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(selectedSource == name ? .blue : Color.black)
-                                    .padding(.horizontal, 17)
-                                    .frame(height: 40)
-                                    .background(selectedSource == name ? Color.blue.opacity(0.10) : Color(uiColor: .systemGray6), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .padding(.top, 13)
 
                 if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     MXLightSectionTitle(title: "热门搜索", studioPalette: true)
@@ -591,20 +552,12 @@ struct MXLightSearch: View {
                                 track: song, index: i,
                                 onPlay: {
                                     saveHistory(searchText)
-                                    onSong(song.id, selectedSource)
+                                    onSong(song.id)
                                 },
                                 onFavorite: { onFavorite(song.id) },
                                 favorite: isFavorite(song.id),
                                 isCurrent: song.id == currentTrackID,
                                 isPlaying: isPlaying, studioPalette: true)
-                            if let src = song.source {
-                                Text(src == .qq ? "QQ 音乐" : src == .netease ? "网易云" : src.displayName)
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(Color.gray)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 5)
-                                    .background(Color(uiColor: .systemGray6), in: RoundedRectangle(cornerRadius: 5))
-                            }
                         }
                     }
                     if visibleSongs.count > 4 && !showAllSongs {
@@ -670,8 +623,11 @@ struct MXLightSearch: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.name).font(.system(size: 15, weight: .semibold))
                                             .foregroundStyle(Color.black).lineLimit(1)
-                                        if let count = item.count {
-                                            Text("\(count) 首").font(.system(size: 12)).foregroundStyle(Color.gray)
+                                        HStack(spacing: 5) {
+                                            MXStudioSourceMark(source: item.source)
+                                            if let count = item.count {
+                                                Text("\(count) 首").font(.system(size: 12)).foregroundStyle(Color.gray)
+                                            }
                                         }
                                     }
                                     Spacer()
@@ -682,15 +638,9 @@ struct MXLightSearch: View {
                     }
                     if !isLoading && visibleSongs.isEmpty && visiblePlaylists.isEmpty {
                         VStack(spacing: 8) {
-                            Text(sourceError == nil ? "暂时没有搜索结果" : "当前来源搜索失败")
+                            Text("暂时没有搜索结果")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Color.gray)
-                            if let sourceError {
-                                Text(sourceError)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Color.gray)
-                                    .multilineTextAlignment(.center)
-                            }
                         }
                         .frame(maxWidth: .infinity).padding(.top, 25)
                     }
@@ -861,7 +811,7 @@ struct MXLightLibrary: View {
                 if segment == "playlists" {
                     if playlists.isEmpty {
                         Button(action: onImport) {
-                            Label("导入 QQ 音乐或网易云歌单", systemImage: "plus")
+                            Label("导入歌单", systemImage: "plus")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Color.blue)
                                 .frame(maxWidth: .infinity, minHeight: 100)
@@ -881,9 +831,12 @@ struct MXLightLibrary: View {
                                         Text(item.name)
                                             .font(.system(size: 14, weight: .semibold))
                                             .foregroundStyle(Color.black).lineLimit(2)
-                                        Text("\(item.source?.displayName ?? "歌单") · \(item.count ?? 0) 首")
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(Color.gray).lineLimit(1)
+                                        HStack(spacing: 5) {
+                                            MXStudioSourceMark(source: item.source)
+                                            if let count = item.count {
+                                                Text("\(count) 首").font(.system(size: 12)).foregroundStyle(Color.gray)
+                                            }
+                                        }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }.buttonStyle(.plain)

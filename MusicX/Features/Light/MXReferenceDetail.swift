@@ -281,8 +281,17 @@ struct MXReferenceDetail: View {
             VStack(spacing: 6) {
                 Text(contentTitle).font(.system(size: 24, weight: .bold))
                     .multilineTextAlignment(.center).foregroundStyle(.white)
-                Text(playlistInfo?.source.displayName ?? "MusicX Studio")
-                    .font(.system(size: 19)).foregroundStyle(.white.opacity(0.94))
+                HStack(spacing: 6) {
+                    if let playlistInfo {
+                        MXStudioSourceMark(source: playlistInfo.source, tint: .white.opacity(0.72))
+                        Text("歌单").font(.system(size: 14)).foregroundStyle(.white.opacity(0.75))
+                    } else if case .studio(let dest) = route, let source = dest.item?.source {
+                        MXStudioSourceMark(source: source, tint: .white.opacity(0.72))
+                        Text("MusicX Studio").font(.system(size: 19)).foregroundStyle(.white.opacity(0.94))
+                    } else {
+                        Text("MusicX Studio").font(.system(size: 19)).foregroundStyle(.white.opacity(0.94))
+                    }
+                }
                 if !isLoading {
                     Text("\(tracks.count) 首歌曲").font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.66))
@@ -351,8 +360,11 @@ struct MXReferenceDetail: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(song.title).font(.system(size: 16, weight: .medium))
                                 .foregroundStyle(.white).lineLimit(1)
-                            Text(song.artist).font(.system(size: 14))
-                                .foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                            HStack(spacing: 5) {
+                                Text(song.artist).font(.system(size: 14))
+                                    .foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                                MXStudioSourceMark(source: song.source, tint: .white.opacity(0.65))
+                            }
                         }
                         Spacer(minLength: 0)
                         if stableID(song) == currentTrackID {
@@ -459,8 +471,10 @@ struct MXReferenceDetail: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     if let playlistInfo {
-                        Text(playlistInfo.source.displayName + " · 推荐歌单")
-                            .font(.system(size: 12)).foregroundStyle(MXLight.muted)
+                        HStack(spacing: 5) {
+                            MXStudioSourceMark(source: playlistInfo.source)
+                            Text("推荐歌单").font(.system(size: 12)).foregroundStyle(MXLight.muted)
+                        }
                     }
                     Text(contentTitle)
                         .font(.system(size: 24, weight: .bold))
@@ -696,9 +710,12 @@ struct MXReferenceDetail: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(MXLight.ink)
                             .lineLimit(2)
-                        Text("\(playlist.source.displayName) · \(playlist.trackCount ?? 0) 首")
-                            .font(.system(size: 12))
-                            .foregroundStyle(MXLight.muted)
+                        HStack(spacing: 5) {
+                            MXStudioSourceMark(source: playlist.source)
+                            if let count = playlist.trackCount {
+                                Text("\(count) 首").font(.system(size: 12)).foregroundStyle(MXLight.muted)
+                            }
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(.plain)
             }

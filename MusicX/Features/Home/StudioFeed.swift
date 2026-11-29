@@ -9,9 +9,10 @@ struct StudioItem: Decodable, Identifiable {
     let artworkURL: URL?
     let tracks: [MusicSong]?
     let detailID: String?
+    let source: MusicSource?
     let song: MusicSong?
 
-    private enum CodingKeys: String, CodingKey { case id, kind, title, artist, artworkURL, tracks, detailID }
+    private enum CodingKeys: String, CodingKey { case id, kind, title, artist, artworkURL, tracks, detailID, source }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -22,6 +23,7 @@ struct StudioItem: Decodable, Identifiable {
         artworkURL = try c.decodeIfPresent(URL.self, forKey: .artworkURL)
         tracks = try c.decodeIfPresent([MusicSong].self, forKey: .tracks)
         detailID = try c.decodeIfPresent(String.self, forKey: .detailID)
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)).flatMap(MusicSource.init(rawValue:))
         song = kind == "song" ? try MusicSong(from: decoder) : nil
     }
 }

@@ -153,9 +153,12 @@ struct MXReferencePlayer: View {
                 Text(song?.title ?? "尚未播放")
                     .font(.system(size: compact ? 17 : 21, weight: .bold))
                     .foregroundStyle(.white).lineLimit(1)
-                Text(song?.artist ?? "")
-                    .font(.system(size: compact ? 15 : 19))
-                    .foregroundStyle(muted).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(song?.artist ?? "")
+                        .font(.system(size: compact ? 15 : 19))
+                        .foregroundStyle(muted).lineLimit(1)
+                    MXStudioSourceMark(source: song?.source, tint: muted)
+                }
             }
             Spacer(minLength: 2)
             Menu {
@@ -305,7 +308,10 @@ struct MXReferencePlayer: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 5))
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(track.title).font(.system(size: 16, weight: .medium)).foregroundStyle(.white).lineLimit(1)
-                                        Text(track.artist).font(.system(size: 13)).foregroundStyle(muted).lineLimit(1)
+                                        HStack(spacing: 5) {
+                                            Text(track.artist).font(.system(size: 13)).foregroundStyle(muted).lineLimit(1)
+                                            MXStudioSourceMark(source: track.source, tint: muted)
+                                        }
                                     }
                                     Spacer(minLength: 0)
                                 }.contentShape(Rectangle())
