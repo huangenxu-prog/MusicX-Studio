@@ -172,6 +172,7 @@ struct ContentView: View {
     @State private var seekPreviewTime: TimeInterval = 0
     @StateObject private var playerStore = PlayerStore()
     @State private var onlineResults: [AppSong] = []
+    @State private var lightSearchSource: MusicSource? = nil
     @State private var searchResultsBySource: [MusicSource: [AppSong]] = [:]
     @State private var searchErrorsBySource: [MusicSource: String] = [:]
     @State private var isSearching = false
@@ -766,19 +767,18 @@ struct ContentView: View {
         playLibrarySong(in: displayed, at: index)
     }
 
-    private func lightSearchSong(_ id: Int) -> AppSong? {
-        filteredSongs.first(where: { $0.id == id })
-            ?? (searchResultsBySource[.qq] ?? []).first(where: { $0.id == id })
-            ?? (searchResultsBySource[.netease] ?? []).first(where: { $0.id == id })
+    private var lightSearchSongs: [AppSong] {
+        if let source = lightSearchSource { return searchResultsBySource[source] ?? [] }
+        return filteredSongs
     }
 
-    private func playLightSearchResult(_ id: Int, from selectedSource: String) {
-        let queue: [AppSong]
-        switch selectedSource {
-        case "QQ 音乐": queue = searchResultsBySource[.qq] ?? []
-        case "网易云": queue = searchResultsBySource[.netease] ?? []
-        default: queue = filteredSongs
-        }
+    private func lightSearchSong(_ id: Int) -> AppSong? {
+        lightSearchSongs.first(where: { $0.id == id })
+            ?? searchResultsBySource.values.lazy.flatMap { $0 }.first(where: { $0.id == id })
+    }
+
+    private func playLightSearchResult(_ id: Int, from selectedSource: MusicSource?) {
+        let queue = selectedSource.map { searchResultsBySource[$0] ?? [] } ?? filteredSongs
         guard let found = queue.first(where: { $0.id == id })
                 ?? lightSearchSong(id) else { return }
         playbackQueueSongs = queue.contains(where: { $0.id == found.id })
@@ -835,12 +835,12 @@ struct ContentView: View {
             )
         case .search:
             MXLightSearch(
-                searchText: $searchText, songs: filteredSongs.map(lightSong),
-                playlists: lightSearchPlaylistResults.map(lightPlaylist),
+                searchText: $searchText, selectedSource: $lightSearchSource, songs: lightSearchSongs.map(lightSong),
+                playlists: lightSearchPlaylistResults.filter { lightSearchSource == nil || $0.source == lightSearchSource }.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
                 isLoading: isSearching, onScene: openStudioCover,
                 onSong: { id in
-                    playLightSearchResult(id, from: "全部来源")
+                    playLightSearchResult(id, from: lightSearchSource)
                 },
                 isFavorite: { id in favorites.contains(id) },
                 onFavorite: { id in
@@ -867,7 +867,7 @@ struct ContentView: View {
                     try? await Task.sleep(for: .milliseconds(450))
                     guard !Task.isCancelled else { return }
                     async let playlistSearch = MusicCatalogSearchEngine().searchPlaylists(
-                        keyword: keyword, count: 10)
+                        keyword: keyword, count: 40)
                     await searchOnline(keyword)
                     let playlists = (try? await playlistSearch) ?? []
                     guard !Task.isCancelled,
@@ -3309,11 +3309,12 @@ struct ContentView: View {
             if searchRequestID == requestID { isSearching = false }
         }
 
-        var received: [[MusicSong]] = []
+        let sources: [MusicSource] = [.netease, .qq, .kugou, .kuwo]
+        var received: [MusicSource: [MusicSong]] = [:]
         var failedSources: [String] = []
         let searchStream = MusicCatalogSearchEngine().search(
             keyword: query,
-            sources: [.netease, .qq]
+            sources: sources
         )
         for await response in searchStream {
             let source = response.source
@@ -3330,7 +3331,7 @@ struct ContentView: View {
                 searchErrorsBySource.removeValue(forKey: source)
             }
             // Preserve every provider's own result before global de-duplication;
-            // the QQ and NetEase tabs must never be filtered from 'all sources'.
+            // platform tabs must never be filtered from 'all sources'.
             var providerIDs = Set<String>()
             searchResultsBySource[source] = rows.filter { providerIDs.insert($0.id).inserted }
                 .map { item in
@@ -3339,11 +3340,12 @@ struct ContentView: View {
                             onlineSong: item)
                 }
             if !rows.isEmpty {
-                received.append(rows)
+                received[source] = rows
+                let groups = sources.compactMap { received[$0] }
                 var merged: [MusicSong] = []
-                let maxCount = received.map(\.count).max() ?? 0
+                let maxCount = groups.map(\.count).max() ?? 0
                 for index in 0..<maxCount {
-                    for sourceResults in received where sourceResults.indices.contains(index) {
+                    for sourceResults in groups where sourceResults.indices.contains(index) {
                         merged.append(sourceResults[index])
                     }
                 }
