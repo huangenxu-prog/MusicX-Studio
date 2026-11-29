@@ -144,7 +144,6 @@ struct ContentView: View {
     @State private var lightLibrarySegment = "playlists"
     @State private var lightSearchPlaylistResults: [MusicPlaylist] = []
     @State private var isLightSettingsPresented = false
-    @State private var isLightQualityPickerPresented = false
     @State private var isLightSleepTimerPresented = false
     @AppStorage("musicx.sleepTimerDeadline.v1") private var sleepTimerDeadline: Double = 0
     @State private var sleepTimerTask: Task<Void, Never>?
@@ -203,7 +202,6 @@ struct ContentView: View {
     @State private var isBackupImportPresented = false
     @State private var isBackupNoticePresented = false
     @State private var backupNotice = ""
-    @AppStorage("musicx.playbackQuality") private var playbackQualityRaw = MusicQuality.standard.rawValue
 
     private var selectedMusicQuality: MusicQuality {
         .standard
@@ -297,7 +295,6 @@ struct ContentView: View {
             else { studioNavigationPath[studioNavigationPath.count - 1] = entry }
         }
     }
-    @State private var isSettingsAlertPresented = false
     @State private var isLXSourceTestPresented = false
     @State private var isSourceAccessPromptPresented = false
     @State private var sourceAccessPhrase = ""
@@ -386,11 +383,6 @@ struct ContentView: View {
             }
             .sheet(isPresented: $isLightPlaylistImportPresented) {
                 lightPlaylistImportSheet
-            }
-            .sheet(isPresented: $isLightQualityPickerPresented) {
-                MXLightQualityPicker(selectedQualityRaw: $playbackQualityRaw)
-                    .presentationDetents([.height(405)])
-                    .presentationDragIndicator(.hidden)
             }
             .sheet(isPresented: $isLightSleepTimerPresented) {
                 MXLightSleepTimer(deadline: $sleepTimerDeadline)
@@ -522,19 +514,15 @@ struct ContentView: View {
         }
         .environment(\.mxStudioZoomNamespace, studioNavigationNamespace)
         .environment(\.mxStudioZoomAction, openStudioZoom)
-            .confirmationDialog("播放设置", isPresented: $isSettingsAlertPresented, titleVisibility: .visible) {
-                Button("标准音质 · 128 kbps") { playbackQualityRaw = MusicQuality.standard.rawValue }
-                Button("取消", role: .cancel) { }
-            } message: {
-                Text("当前音质：\(qualityDisplayName(selectedMusicQuality))。Studio 当前仅支持标准音质。")
-            }
             .onReceive(NotificationCenter.default.publisher(for: .musicXRemoteNextTrack)) { _ in
                 stepSong(by: 1)
             }
             .onReceive(NotificationCenter.default.publisher(for: .musicXRemotePreviousTrack)) { _ in
                 stepSong(by: -1)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .musicXPlaybackDidFinish)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .musicXPlaybackDidFinish)) { notification in
+                guard !isResolvingSong, let item = notification.object as? AVPlayerItem,
+                      playerStore.isCurrentItem(item) else { return }
                 playNextAfterNaturalFinish()
             }
             .onReceive(NotificationCenter.default.publisher(for: .musicXPlaybackFailed)) { notification in
@@ -953,8 +941,9 @@ struct ContentView: View {
             onNext: { stepSong(by: 1) },
             onPrevious: { stepSong(by: -1) },
             onSeek: { playerStore.seek(to: $0) },
-            onRepeat: { repeatMode = (repeatMode + 1) % 3 },
-            onShuffle: { isShuffleEnabled.toggle(); resetShuffleHistory() },
+            onRepeat: { setPlaybackOrder(playbackOrder.next) },
+            onShuffle: { setPlaybackOrder(isShuffleEnabled ? .sequential : .shuffle) },
+            onOrder: setPlaybackOrder,
             onFavorite: { if let song = currentSong { toggleFavorite(song) } },
             onQueuePlay: { id in
                 if let song = playbackQueue.first(where: { $0.id == id }) { selectManually(song) }
@@ -964,7 +953,6 @@ struct ContentView: View {
             },
             onClearQueue: clearQueue,
             onMoveQueue: moveLightQueue,
-            onQuality: { isLightQualityPickerPresented = true },
             onSleepTimer: { isLightSleepTimerPresented = true }
         )
     }
@@ -2424,8 +2412,16 @@ struct ContentView: View {
     }
 
     @State private var playerDisplayMode: PlayerDisplayMode = .artwork
-    @State private var isShuffleEnabled = false
     @AppStorage("musicx.repeatMode") private var repeatMode = 0
+    @State private var shuffleVisited: Set<Int> = []
+    private var playbackOrder: PlaybackOrder { PlaybackOrder(stored: repeatMode) }
+    private var isShuffleEnabled: Bool { playbackOrder == .shuffle }
+
+    private func setPlaybackOrder(_ order: PlaybackOrder) {
+        guard playbackOrder != order else { return }
+        repeatMode = order.rawValue
+        resetShuffleHistory()
+    }
     @State private var resolvedArtworkURL: URL?
     @State private var lyricLines: [PlayerLyricLine] = []
     @State private var lyricsUnavailable = false
@@ -2575,8 +2571,7 @@ struct ContentView: View {
 
                     HStack {
                         Button {
-                            isShuffleEnabled.toggle()
-                            resetShuffleHistory()
+                            setPlaybackOrder(isShuffleEnabled ? .sequential : .shuffle)
                         } label: {
                             Image(systemName: "shuffle")
                                 .foregroundStyle(isShuffleEnabled ? MusicXTheme.blue : .white.opacity(0.65))
@@ -2607,8 +2602,8 @@ struct ContentView: View {
                             }
                         }
                         Spacer()
-                        Button { repeatMode = (repeatMode + 1) % 3 } label: {
-                            Image(systemName: repeatMode == 2 ? "repeat.1" : "repeat")
+                        Button { setPlaybackOrder(playbackOrder.next) } label: {
+                            Image(systemName: playbackOrder.symbol)
                                 .foregroundStyle(repeatMode == 0 ? .white.opacity(0.65) : MusicXTheme.blue)
                         }
                     }
@@ -2835,15 +2830,6 @@ struct ContentView: View {
         return items.filter { seen.insert($0.id).inserted }
     }
 
-    private func qualityDisplayName(_ quality: MusicQuality) -> String {
-        switch quality {
-        case .standard: "标准音质"
-        case .high: "高音质"
-        case .lossless: "无损音质"
-        case .hires: "Hi-Res"
-        }
-    }
-
     private func playerTime(_ time: TimeInterval) -> String {
         guard time.isFinite, time >= 0 else { return "0:00" }
         let seconds = Int(time)
@@ -2874,18 +2860,20 @@ struct ContentView: View {
             return
         }
 
-        let nextIndex = index + offset
-        if queue.indices.contains(nextIndex) {
-            select(queue[nextIndex])
-        } else if repeatMode == 1 {
-            select(offset > 0 ? queue[0] : queue[queue.count - 1])
+        if let nextIndex = playbackOrder.adjacentIndex(count: queue.count, index: index, offset: offset) {
+            if queue[nextIndex].id == currentSong?.id {
+                replaySelectedTrack()
+            } else {
+                select(queue[nextIndex])
+            }
         }
     }
 
     private func selectRandomNextTrack(from queue: [AppSong]) {
         guard let currentSong else { return }
-        let candidates = queue.filter { $0.id != currentSong.id }
-        guard let next = candidates.randomElement() else { return }
+        let candidates = ShuffleCycle.candidates(in: queue.map(\.id), current: currentSong.id, visited: &shuffleVisited)
+        guard let id = candidates.randomElement(), let next = queue.first(where: { $0.id == id }) else { return }
+        shuffleVisited.insert(id)
         shuffleHistory.append(currentSong.id)
         shuffleForwardHistory.removeAll()
         select(next)
@@ -3013,9 +3001,9 @@ struct ContentView: View {
         if isShuffleEnabled, let random = remaining.randomElement() {
             next = random
         } else {
-            let ordered = Array(queue.dropFirst(currentIndex + 1)) + Array(queue.prefix(currentIndex))
+            let ordered = playbackOrder.failureIndices(count: queue.count, index: currentIndex).map { queue[$0] }
             guard let candidate = ordered.first(where: { !failedPlaybackSongIDs.contains($0.id) }) else {
-                searchError = "队列中的歌曲均无法播放，请更换音源或稍后重试"
+                searchError = "当前播放模式下没有可继续播放的歌曲"
                 return
             }
             next = candidate
@@ -3023,30 +3011,36 @@ struct ContentView: View {
         select(next, isFailureFallback: true)
     }
 
+    private func replaySelectedTrack() {
+        guard !isResolvingSong else { return }
+        if !playerStore.replayCurrentTrack() {
+            retryCurrentSongWithFreshURL()
+        }
+    }
+
     private func playNextAfterNaturalFinish() {
         guard let currentSong else { return }
-        // Repeat-one must work even for a standalone song with an empty queue.
-        if repeatMode == 2 {
-            if !playerStore.replayCurrentTrack() {
-                retryCurrentSongWithFreshURL()
-            }
+        if playbackOrder == .singleLoop {
+            replaySelectedTrack()
             return
         }
         let queue = playbackQueue
-        guard !queue.isEmpty else { return }
         guard let index = queue.firstIndex(where: { $0.id == currentSong.id }) else { return }
-        if isShuffleEnabled && queue.count > 1 {
-            selectRandomNextTrack(from: queue)
+        if playbackOrder == .shuffle {
+            if queue.count == 1 { replaySelectedTrack() }
+            else { selectRandomNextTrack(from: queue) }
             return
         }
-        if let next = LibraryQueue.successor(in: queue, after: index, loops: repeatMode == 1) {
-            select(next)
+        if let nextIndex = playbackOrder.finishIndex(count: queue.count, index: index) {
+            if nextIndex == index { replaySelectedTrack() }
+            else { select(queue[nextIndex]) }
         }
     }
 
     private func resetShuffleHistory() {
         shuffleHistory.removeAll()
         shuffleForwardHistory.removeAll()
+        shuffleVisited.removeAll()
     }
 
     private func removeFromQueue(_ song: AppSong) {
@@ -3058,6 +3052,7 @@ struct ContentView: View {
         let remainingIDs = Set(playbackQueue.map(\.id))
         shuffleHistory.removeAll { !remainingIDs.contains($0) }
         shuffleForwardHistory.removeAll { !remainingIDs.contains($0) }
+        shuffleVisited.formIntersection(remainingIDs)
     }
 
     private func clearQueue() {
