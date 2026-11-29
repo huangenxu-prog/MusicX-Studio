@@ -39,11 +39,11 @@ finish(){
   echo "ALBUM_EXIT=$rc"
 }
 trap finish EXIT
-install -d -m 0755 -o musicxmetadata -g musicxmetadata "$work/build"
+install -d -m 0755 -o musicxmetadata -g musicxmetadata "$work/build" "$work/cache" "$work/toolchain"
 python3 - "$work" <<'PY'
 import urllib.request,json,base64,hashlib,pathlib,sys
 root=pathlib.Path(sys.argv[1])
-for name,sha in {"build/main.go":"b76ea1855e309cae50bd9d0e7aedf5f480c1c118","album_catalog.py":"58a1d170e613ce898288386b43b843487213895d","studio_content.py":"d26654e5def2c64051174f1b4a959a6fc576f0af"}.items():
+for name,sha in {"build/main.go":"b76ea1855e309cae50bd9d0e7aedf5f480c1c118","LICENSE":"29ebfa545f5580919a4e884d7014d7a3eb2df762","album_catalog.py":"58a1d170e613ce898288386b43b843487213895d","studio_content.py":"d26654e5def2c64051174f1b4a959a6fc576f0af"}.items():
     with urllib.request.urlopen("https://api.github.com/repos/huangenxu-prog/MusicX-Studio/git/blobs/"+sha,timeout=30) as r:
         b=base64.b64decode(json.load(r)["content"])
     assert hashlib.sha1(("blob "+str(len(b))+"\0").encode()+b).hexdigest()==sha
@@ -75,16 +75,16 @@ assert h.hexdigest()==f["sha256"]
 p.chmod(0o644)
 print("GO_VERIFIED",f["filename"],flush=True)
 PY
-  runuser -u musicxmetadata -- tar -xzf "$work/go.tar.gz" -C "$work/build"
-  go_bin="$work/build/go/bin/go"
+  runuser -u musicxmetadata -- tar -xzf "$work/go.tar.gz" -C "$work/toolchain"
+  go_bin="$work/toolchain/go/bin/go"
 fi
 "$go_bin" version
 (
   cd "$work/build"
-  runuser -u musicxmetadata -- env HOME="$work/build" GOPATH="$work/build/gopath" GOCACHE="$work/build/gocache" GOTOOLCHAIN=local GOMAXPROCS=2 "$go_bin" mod init musicxstudio-album-catalog
-  runuser -u musicxmetadata -- env HOME="$work/build" GOPATH="$work/build/gopath" GOCACHE="$work/build/gocache" GOTOOLCHAIN=local GOMAXPROCS=2 "$go_bin" get "github.com/guohuiyuan/music-lib@$upstream"
-  runuser -u musicxmetadata -- env HOME="$work/build" GOPATH="$work/build/gopath" GOCACHE="$work/build/gocache" GOTOOLCHAIN=local GOMAXPROCS=2 "$go_bin" mod tidy
-  runuser -u musicxmetadata -- env HOME="$work/build" GOPATH="$work/build/gopath" GOCACHE="$work/build/gocache" GOTOOLCHAIN=local GOMAXPROCS=2 "$go_bin" build -p 1 -trimpath -o album-catalog .
+  runuser -u musicxmetadata -- env HOME="$work/cache" GOPATH="$work/cache/gopath" GOCACHE="$work/cache/gocache" GOTOOLCHAIN=local GOMAXPROCS=2 "$go_bin" mod init musicxstudio-album-catalog
+  runuser -u musicxmetadata -- env HOME="$work/cache" GOPATH="$work/cache/gopath" GOCACHE="$work/cache/gocache" GOTOOLCHAIN=local GOMAXPROCS=2 "$go_bin" get "github.com/guohuiyuan/music-lib@$upstream"
+  runuser -u musicxmetadata -- env HOME="$work/cache" GOPATH="$work/cache/gopath" GOCACHE="$work/cache/gocache" GOTOOLCHAIN=local GOMAXPROCS=2 "$go_bin" mod tidy
+  runuser -u musicxmetadata -- env HOME="$work/cache" GOPATH="$work/cache/gopath" GOCACHE="$work/cache/gocache" GOTOOLCHAIN=local GOMAXPROCS=2 "$go_bin" build -p 1 -trimpath -o album-catalog .
 )
 chmod 755 "$work/build/album-catalog"
 echo ALBUM_BINARY_BUILT
@@ -103,7 +103,7 @@ PY
 install -d -m 0755 "$target"
 installed=1
 install -m 0755 "$work/build/album-catalog" "$target/album-catalog"
-install -m 0644 "$work/build/"{main.go,go.mod,go.sum} "$target/"
+install -m 0644 "$work/build/"{main.go,go.mod,go.sum} "$work/LICENSE" "$target/"
 changed=1
 install -m 0644 "$work/album_catalog.py" "$api/"
 install -m 0644 "$work/studio_content.py" "$api/"
