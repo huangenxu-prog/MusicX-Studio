@@ -53,3 +53,7 @@
 
 ## HD artwork phase 1
 - User-uploaded 3,516,751-byte archive verified against local Git blob 2e4da70375447a7393ad6be72515091db89d3b40. Ten full asset sets replace prior JPEG sets at build time: daily, classic, three charts, morning, fitness, pop, light, western. Eight vector graphics and two native-resolution PNGs. No baked-in text in replacement artwork. Home-only labels are SwiftUI overlays; fixed detail images use named asset rendering to retain vector representation. Remaining 17 low-resolution covers and original icon retained pending replacement. No playback, parsing, server, or page geometry changes. Build/device acceptance pending.
+
+## Immersive player
+- Replaced presentation only: shared transport/timeline/volume/footer across artwork, lyric and inline queue modes. Existing PlayerStore callbacks, repeat, shuffle, favorites, quality, sleep timer, queue reorder/remove/clear retained. System volume and existing AirPlay picker used; no fake lossless label or playlist-save/share functionality.
+- Artwork uses actual remote image; existing NetEase size parameter may request 1200px with original URL fallback. Low-resolution covers use contained square presentation, not stretched fullscreen; background alone blurred. No static asset required. Device rendering and build pending. No catalog/parser/server changes.

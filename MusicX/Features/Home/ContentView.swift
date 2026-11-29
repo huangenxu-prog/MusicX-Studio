@@ -320,7 +320,7 @@ struct ContentView: View {
 
     var body: some View {
         finalAppView
-            .preferredColorScheme(studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
+            .preferredColorScheme(isPlayerPresented || studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
     }
 
     private var finalAppView: some View {
@@ -495,7 +495,7 @@ struct ContentView: View {
 
     private var playbackView: some View {
         appContent
-            .preferredColorScheme(studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
+            .preferredColorScheme(isPlayerPresented || studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
             .confirmationDialog("播放设置", isPresented: $isSettingsAlertPresented, titleVisibility: .visible) {
                 Button("标准音质 · 128 kbps") { playbackQualityRaw = MusicQuality.standard.rawValue }
                 Button("取消", role: .cancel) { }

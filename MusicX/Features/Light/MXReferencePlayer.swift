@@ -1,5 +1,7 @@
 import SwiftUI
 import AVKit
+import MediaPlayer
+import UIKit
 
 /// Reproduction of the 14-page MusicX reference: 04 player / 05 lyrics / 06 queue.
 /// All playback actions operate on the existing shared PlayerStore.
@@ -35,450 +37,329 @@ struct MXReferencePlayer: View {
     @State private var isScrubbing = false
     @State private var scrubPosition: Double = 0
     @State private var showingClearQueueConfirmation = false
+    @State private var cover: UIImage?
+
+    private var muted: Color { .white.opacity(0.65) }
+    private var upNext: [MXLightTrack] { queue.filter { $0.id != song?.id } }
+    private var isArtwork: Bool { mode != "lyrics" && mode != "queue" }
+    private var highResolution: Bool {
+        guard let cover else { return false }
+        return min(cover.size.width * cover.scale, cover.size.height * cover.scale) >= 700
+    }
 
     var body: some View {
-        GeometryReader { geom in
-            Group {
-                switch mode {
-                case "lyrics": lyricPage
-                case "queue": playerPage(size: geom.size)
-                default: playerPage(size: geom.size)
+        GeometryReader { geometry in
+            let height = geometry.size.height
+            let gap = max(10, min(24, height * 0.032))
+            ZStack(alignment: .top) {
+                background.ignoresSafeArea()
+                if isArtwork && highResolution, let cover {
+                    Image(uiImage: cover).resizable().interpolation(.high).scaledToFill()
+                        .frame(width: geometry.size.width, height: height * 0.61 + geometry.safeAreaInsets.top)
+                        .clipped()
+                        .mask {
+                            LinearGradient(stops: [.init(color: .black, location: 0),
+                                                   .init(color: .black, location: 0.68),
+                                                   .init(color: .clear, location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                        }
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(false)
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MXLight.background.ignoresSafeArea())
-        }
-        .preferredColorScheme(.light)
-        .sheet(isPresented: Binding(
-            get: { mode == "queue" },
-            set: { if !$0 && mode == "queue" { mode = "artwork" } }
-        )) {
-            queueSheet
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(25)
-        }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24, coordinateSpace: .global)
-                .onEnded { gesture in
-                    let dx = gesture.translation.width
-                    let dy = gesture.translation.height
-                    if gesture.startLocation.x <= 36 && dx > 85 && dx > abs(dy) * 1.3 {
-                        if mode == "artwork" { onClose() } else { mode = "artwork" }
-                    } else if gesture.startLocation.y <= 140 && dy > 110 && dy > abs(dx) * 1.35 {
-                        onClose()
-                    }
-                }
-        )
-    }
-
-    private func header(_ title: String, back: @escaping () -> Void) -> some View {
-        HStack {
-            Button(action: back) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .regular))
-                    .frame(width: 40, height: 44, alignment: .leading)
-            }
-            Spacer()
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .tracking(2)
-                .foregroundStyle(MXLight.muted)
-            Spacer()
-            Menu {
-                Button("封面", systemImage: "square") { mode = "artwork" }
-                Button("歌词", systemImage: "text.alignleft") { mode = "lyrics" }
-                Button("播放队列", systemImage: "list.bullet") { mode = "queue" }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 21, weight: .semibold))
-                    .frame(width: 40, height: 44, alignment: .trailing)
-                    .foregroundStyle(MXLight.ink)
-            }
-        }
-        .foregroundStyle(MXLight.ink)
-        .padding(.horizontal, 24)
-    }
-
-    private func playerPage(size: CGSize) -> some View {
-        let coverSize = max(175, min(304, size.width - 48, size.height * 0.41))
-        return VStack(spacing: 0) {
-            header("正 在 播 放", back: onClose)
-            Spacer(minLength: 8)
-
-            MXLightArtwork(url: song?.artworkURL, size: coverSize, variant: 2)
-                .shadow(color: MXLight.ink.opacity(0.17), radius: 20, y: 13)
-                .frame(maxWidth: .infinity)
-
-            Spacer(minLength: 16)
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(song?.title ?? "尚未播放")
-                        .font(.system(size: 27, weight: .heavy))
-                        .foregroundStyle(MXLight.ink)
-                        .lineLimit(1)
-                    Text([song?.artist, song?.album].compactMap { $0?.isEmpty == false ? $0 : nil }
-                        .joined(separator: " · "))
-                        .font(.system(size: 15))
-                        .foregroundStyle(MXLight.muted)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Button(action: onFavorite) {
-                    Image(systemName: isFavorite ? "heart.fill" : "heart")
-                        .font(.system(size: 27, weight: .regular))
-                        .foregroundStyle(MXLight.red)
-                        .frame(width: 42, height: 50)
-                }
-                .disabled(song == nil)
-            }
-            .padding(.horizontal, 28)
-
-            timeline
-                .padding(.horizontal, 27)
-                .padding(.top, 25)
-
-            HStack(spacing: 0) {
-                Button(action: onShuffle) {
-                    Image(systemName: "shuffle")
-                        .foregroundStyle(shuffle ? MXLight.red : MXLight.ink)
-                }
-                .accessibilityLabel(shuffle ? "关闭随机播放" : "开启随机播放")
-                Spacer()
-                Button(action: onPrevious) {
-                    Image(systemName: "backward.end.fill").foregroundStyle(MXLight.ink)
-                }
-                Spacer()
-                Button(action: onPlayPause) {
+                VStack(spacing: 0) {
+                    Button(action: onClose) {
+                        Capsule().fill(.white.opacity(0.72))
+                            .frame(width: 60, height: 4)
+                            .frame(maxWidth: .infinity).frame(height: 32)
+                    }.buttonStyle(.plain).accessibilityLabel("关闭播放器")
                     Group {
-                        if isLoading {
-                            ProgressView().tint(.white)
+                        if isArtwork {
+                            VStack(spacing: 0) {
+                                if !highResolution {
+                                    GeometryReader { proxy in
+                                        let side = min(proxy.size.width, proxy.size.height)
+                                        coverView(size: max(0, side)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    }.padding(.vertical, 12)
+                                } else { Spacer(minLength: 0) }
+                                trackHeader(compact: false)
+                            }
                         } else {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 27, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(width: 65, height: 65)
-                    .background(MXLight.ink, in: Circle())
-                }
-                .disabled(song == nil)
-                Spacer()
-                Button(action: onNext) {
-                    Image(systemName: "forward.end.fill").foregroundStyle(MXLight.ink)
-                }
-                Spacer()
-                Button(action: onRepeat) {
-                    Image(systemName: repeatMode == 2 ? "repeat.1" : "repeat")
-                        .foregroundStyle(repeatMode == 0 ? MXLight.ink : MXLight.red)
-                }
-                .accessibilityLabel(repeatMode == 2 ? "单曲循环" :
-                                    repeatMode == 1 ? "列表循环" : "不循环")
-            }
-            .font(.system(size: 21))
-            .padding(.horizontal, 36)
-            .frame(height: 106)
-
-            HStack(spacing: 0) {
-                footerButton("歌词", icon: "text.alignleft") { mode = "lyrics" }
-                footerButton("播放队列", icon: "list.bullet") { mode = "queue" }
-                footerButton("睡眠定时", icon: "moon.zzz", action: onSleepTimer)
-                footerButton("音质", icon: "gearshape", action: onQuality)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 76)
-            .padding(.bottom, 10)
-        }
-    }
-
-    private func footerButton(_ title: String, icon: String,
-                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 22, weight: .regular))
-                    .frame(height: 25)
-                Text(title).font(.system(size: 11))
-            }
-            .foregroundStyle(MXLight.muted)
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var timeline: some View {
-        VStack(spacing: 4) {
-            Slider(
-                value: Binding(
-                    get: {
-                        isScrubbing ? scrubPosition :
-                        min(max(currentTime, 0), max(duration, 1))
-                    },
-                    set: { scrubPosition = $0 }),
-                in: 0...max(1, duration),
-                onEditingChanged: { isEditing in
-                    if isEditing {
-                        scrubPosition = currentTime
-                        isScrubbing = true
-                    } else {
-                        isScrubbing = false
-                        onSeek(scrubPosition)
-                    }
-                })
-            .tint(MXLight.red)
-            .disabled(duration <= 0)
-            HStack {
-                Text(time(isScrubbing ? scrubPosition : currentTime))
-                Spacer()
-                Text(time(duration))
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(MXLight.muted)
-            .monospacedDigit()
-        }
-    }
-
-    private var lyricPage: some View {
-        VStack(spacing: 0) {
-            header("歌词") { mode = "artwork" }
-            HStack(spacing: 12) {
-                MXLightArtwork(url: song?.artworkURL, size: 54, variant: 2)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(song?.title ?? "尚未播放")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(MXLight.ink)
-                    Text(song?.artist ?? "")
-                        .font(.system(size: 12)).foregroundStyle(MXLight.muted)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 26)
-            .padding(.top, 24)
-
-            ScrollViewReader { reader in
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 25) {
-                        if lyrics.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(lyricsUnavailable ? "暂时没有找到歌词" : "正在获取歌词…")
-                                    .font(.system(size: 17, weight: .medium))
-                                    .foregroundStyle(MXLight.muted)
-                                if !lyricsUnavailable {
-                                    ProgressView().tint(MXLight.teal)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            ForEach(Array(lyrics.enumerated()), id: \.offset) { index, line in
-                                Text(line)
-                                    .font(.system(size: index == activeLyricIndex ? 25 : 21,
-                                                  weight: index == activeLyricIndex ? .semibold : .medium))
-                                    .foregroundStyle(index == activeLyricIndex ? MXLight.red :
-                                                     index < activeLyricIndex ? MXLight.ink.opacity(0.77) :
-                                                     MXLight.ink.opacity(0.67))
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .id(index)
+                            VStack(spacing: 12) {
+                                trackHeader(compact: true)
+                                if mode == "lyrics" { lyricContent }
+                                else { queueContent }
                             }
                         }
-                    }
-                    .padding(.horizontal, 30)
-                    .padding(.vertical, 45)
-                }
-                .onChange(of: activeLyricIndex) { _, index in
-                    guard lyrics.indices.contains(index) else { return }
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        reader.scrollTo(index, anchor: .center)
-                    }
-                }
-            }
-
-            timeline
-                .padding(.horizontal, 27)
-            HStack(spacing: 43) {
-                Button(action: onPrevious) { Image(systemName: "backward.end.fill") }
-                Button(action: onPlayPause) {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 23))
-                        .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
-                        .background(MXLight.ink, in: Circle())
-                }
-                Button(action: onNext) { Image(systemName: "forward.end.fill") }
-            }
-            .font(.system(size: 20))
-            .foregroundStyle(MXLight.ink)
-            .padding(.top, 13)
-            .padding(.bottom, 20)
-        }
-    }
-
-    /// A queue is a temporary overlay on the player, not a second full-screen
-    /// navigation destination. Keep the player and its audio state underneath.
-    private var queueSheet: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("播放队列")
-                        .font(.system(size: 21, weight: .bold))
-                        .foregroundStyle(MXLight.ink)
-                    Text("接下来 \(upNext.count) 首")
-                        .font(.system(size: 12))
-                        .foregroundStyle(MXLight.muted)
-                }
-                Spacer()
-                Button {
-                    showingClearQueueConfirmation = true
-                } label: {
-                    Text("清空")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(upNext.isEmpty ? MXLight.muted : MXLight.red)
-                        .frame(minWidth: 52, minHeight: 44)
-                }
-                .disabled(upNext.isEmpty)
-                .accessibilityLabel("清空待播队列")
-            }
-            .padding(.horizontal, 23)
-            .padding(.top, 25)
-            .padding(.bottom, 12)
-
-            HStack(spacing: 11) {
-                Button(action: onShuffle) {
-                    Label("随机播放", systemImage: "shuffle")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(shuffle ? MXLight.red : MXLight.ink)
-                        .padding(.horizontal, 14).frame(height: 38)
-                        .background(shuffle ? MXLight.pink.opacity(0.5) : MXLight.cream,
-                                    in: Capsule())
-                }
-                .accessibilityLabel(shuffle ? "关闭随机播放" : "开启随机播放")
-                Button(action: onRepeat) {
-                    Label(repeatMode == 2 ? "单曲循环" :
-                          repeatMode == 1 ? "列表循环" : "顺序播放",
-                          systemImage: repeatMode == 2 ? "repeat.1" : "repeat")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(repeatMode == 0 ? MXLight.ink : MXLight.red)
-                        .padding(.horizontal, 14).frame(height: 38)
-                        .background(repeatMode == 0 ? MXLight.cream :
-                                    MXLight.pink.opacity(0.5), in: Capsule())
-                }
-                Spacer(minLength: 0)
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 23)
-            .padding(.bottom, 14)
-
-            if let song {
-                VStack(spacing: 8) {
-                    HStack(spacing: 11) {
-                        MXLightArtwork(url: song.artworkURL, size: 44, variant: 2)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(song.title)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(MXLight.red)
-                                .lineLimit(1)
-                            Text(song.artist)
-                                .font(.system(size: 12))
-                                .foregroundStyle(MXLight.muted)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 8)
-                        Text(duration > 0
-                             ? "已播放 \(time(currentTime)) / \(time(duration))"
-                             : "正在播放")
-                            .font(.system(size: 11))
-                            .foregroundStyle(MXLight.muted)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    ProgressView(value: duration > 0
-                                 ? min(max(currentTime / duration, 0), 1) : 0)
-                        .tint(MXLight.red)
-                }
-                .padding(13)
-                .background(MXLight.cream, in: RoundedRectangle(cornerRadius: 15))
-                .padding(.horizontal, 23)
-                .padding(.bottom, 11)
-            }
-
-            if upNext.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "music.note.list")
-                        .font(.system(size: 28))
-                    Text("待播队列为空")
-                        .font(.system(size: 15))
-                    Text("从歌曲菜单中添加歌曲，或播放一个歌单。")
-                        .font(.system(size: 12))
-                }
-                .foregroundStyle(MXLight.muted)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(Array(upNext.enumerated()), id: \.element.id) { index, track in
-                        HStack(spacing: 9) {
-                            Button { onQueuePlay(track.id) } label: {
-                                HStack(spacing: 11) {
-                                    MXLightArtwork(url: track.artworkURL,
-                                                   size: 43, variant: index)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(track.title)
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundStyle(MXLight.ink)
-                                            .lineLimit(1)
-                                        Text(track.artist)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(MXLight.muted)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            Menu {
-                                Button("立即播放", systemImage: "play.fill") {
-                                    onQueuePlay(track.id)
-                                }
-                                Button("从队列移除", systemImage: "trash", role: .destructive) {
-                                    onRemoveQueue(track.id)
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .font(.system(size: 19))
-                                    .foregroundStyle(MXLight.muted)
-                                    .frame(width: 32, height: 44)
-                            }
-                        }
-                        .listRowBackground(MXLight.background)
-                        .listRowSeparator(.hidden)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("移除", role: .destructive) {
-                                onRemoveQueue(track.id)
-                            }
-                        }
-                    }
-                    .onMove(perform: onMoveQueue)
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .environment(\.editMode, .constant(.active))
-                .padding(.horizontal, 9)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: gap) {
+                        timeline
+                        transport
+                        volume
+                        footer
+                    }.padding(.top, gap).padding(.bottom, 12)
+                }.padding(.horizontal, 30)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MXLight.background.ignoresSafeArea())
-        .confirmationDialog("清空待播队列？",
-                            isPresented: $showingClearQueueConfirmation,
+        .environment(\.colorScheme, .dark)
+        .task(id: song?.artworkURL) { await fetchCover() }
+        .onChange(of: song?.id) { _, _ in isScrubbing = false }
+        .confirmationDialog("清空待播队列？", isPresented: $showingClearQueueConfirmation,
                             titleVisibility: .visible) {
             Button("清空待播歌曲", role: .destructive, action: onClearQueue)
             Button("取消", role: .cancel) {}
-        } message: {
-            Text("当前歌曲会继续播放；仅清除接下来的歌曲。")
+        } message: { Text("当前歌曲会继续播放；仅清除接下来的歌曲。") }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { gesture in
+                let dx = gesture.translation.width, dy = gesture.translation.height
+                if gesture.startLocation.x <= 24 && dx > 85 && dx > abs(dy) * 1.3 {
+                    if isArtwork { onClose() } else { switchMode("artwork") }
+                } else if gesture.startLocation.y <= 140 && dy > 110 && dy > abs(dx) * 1.35 {
+                    onClose()
+                }
+            }
+        )
+    }
+
+    private var background: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color(red: 0.16, green: 0.16, blue: 0.18)
+                if let cover {
+                    Image(uiImage: cover).resizable().scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped().blur(radius: 52).scaleEffect(1.2)
+                }
+                LinearGradient(colors: [.black.opacity(0.30), .black.opacity(0.63)],
+                               startPoint: .top, endPoint: .bottom)
+            }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
         }
     }
 
-    private var upNext: [MXLightTrack] {
-        queue.filter { $0.id != song?.id }
+    private func coverView(size: CGFloat) -> some View {
+        Group {
+            if let cover { Image(uiImage: cover).resizable().interpolation(.high).scaledToFill() }
+            else {
+                RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.12))
+                    .overlay { Image(systemName: "music.note").font(.system(size: max(14, size * 0.28))).foregroundStyle(muted) }
+            }
+        }.frame(width: size, height: size).clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func trackHeader(compact: Bool) -> some View {
+        HStack(spacing: 12) {
+            if compact { coverView(size: 72) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song?.title ?? "尚未播放")
+                    .font(.system(size: compact ? 17 : 21, weight: .bold))
+                    .foregroundStyle(.white).lineLimit(1)
+                Text(song?.artist ?? "")
+                    .font(.system(size: compact ? 15 : 19))
+                    .foregroundStyle(muted).lineLimit(1)
+            }
+            Spacer(minLength: 2)
+            Menu {
+                Button(isFavorite ? "取消收藏" : "收藏歌曲", systemImage: isFavorite ? "heart.slash" : "heart", action: onFavorite)
+                    .disabled(song == nil)
+                Button("音质选择", systemImage: "waveform", action: onQuality)
+                Button("睡眠定时", systemImage: "moon.zzz", action: onSleepTimer)
+                Button(shuffle ? "关闭随机播放" : "开启随机播放", systemImage: "shuffle", action: onShuffle)
+                Button(repeatLabel, systemImage: repeatMode == 2 ? "repeat.1" : "repeat", action: onRepeat)
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.white).frame(width: 44, height: 44)
+            }.accessibilityLabel("更多")
+        }.padding(.vertical, 7)
+    }
+
+    private var repeatLabel: String {
+        repeatMode == 2 ? "单曲循环" : repeatMode == 1 ? "列表循环" : "顺序播放"
+    }
+
+    private var timeline: some View {
+        VStack(spacing: 2) {
+            Slider(value: Binding(get: {
+                isScrubbing ? scrubPosition : min(max(currentTime, 0), max(duration, 1))
+            }, set: { scrubPosition = $0 }), in: 0...max(1, duration), onEditingChanged: { editing in
+                if editing { scrubPosition = min(max(currentTime, 0), max(duration, 1)); isScrubbing = true }
+                else { isScrubbing = false; onSeek(scrubPosition) }
+            }).tint(.white.opacity(0.85)).disabled(duration <= 0)
+                .accessibilityLabel("播放进度")
+            HStack {
+                Text(time(isScrubbing ? scrubPosition : currentTime))
+                Spacer()
+                Text("-" + time(max(0, duration - (isScrubbing ? scrubPosition : currentTime))))
+            }.font(.system(size: 12, weight: .medium)).foregroundStyle(muted).monospacedDigit()
+        }
+    }
+
+    private var transport: some View {
+        HStack {
+            Button(action: onPrevious) {
+                Image(systemName: "backward.fill").font(.system(size: 38, weight: .semibold))
+                    .frame(width: 68, height: 62)
+            }.accessibilityLabel("上一首")
+            Spacer()
+            Button(action: onPlayPause) {
+                Group {
+                    if isLoading { ProgressView().tint(.white) }
+                    else { Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 47, weight: .semibold)) }
+                }.frame(width: 76, height: 68)
+            }.disabled(song == nil).accessibilityLabel(isPlaying ? "暂停" : "播放")
+            Spacer()
+            Button(action: onNext) {
+                Image(systemName: "forward.fill").font(.system(size: 38, weight: .semibold))
+                    .frame(width: 68, height: 62)
+            }.accessibilityLabel("下一首")
+        }.buttonStyle(.plain).foregroundStyle(.white).padding(.horizontal, 20)
+    }
+
+    private var volume: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.fill").font(.system(size: 12))
+            MXStudioSystemVolume().frame(height: 26)
+            Image(systemName: "speaker.wave.3.fill").font(.system(size: 15))
+        }.foregroundStyle(muted)
+    }
+
+    private var footer: some View {
+        HStack {
+            modeButton("lyrics", label: "歌词", icon: "quote.bubble")
+            Spacer()
+            MXLightAirPlayPicker().frame(width: 44, height: 44).accessibilityLabel("隔空播放")
+            Spacer()
+            modeButton("queue", label: "播放队列", icon: "list.bullet")
+        }.padding(.horizontal, 28)
+    }
+
+    private func modeButton(_ value: String, label: String, icon: String) -> some View {
+        Button { switchMode(mode == value ? "artwork" : value) } label: {
+            Image(systemName: icon).font(.system(size: 23, weight: .medium))
+                .foregroundStyle(mode == value ? Color.black.opacity(0.78) : muted)
+                .frame(width: 44, height: 44)
+                .background(mode == value ? Color.white.opacity(0.78) : .clear, in: Circle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
+            .accessibilityAddTraits(mode == value ? .isSelected : [])
+    }
+
+    private func switchMode(_ value: String) {
+        withAnimation(.easeInOut(duration: 0.23)) { mode = value }
+    }
+
+    private var lyricContent: some View {
+        ScrollViewReader { reader in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    if lyrics.isEmpty {
+                        Text(lyricsUnavailable ? "暂时没有找到歌词" : "正在获取歌词…")
+                            .font(.system(size: 17)).foregroundStyle(muted)
+                    } else {
+                        ForEach(Array(lyrics.enumerated()), id: \.offset) { index, line in
+                            Text(line)
+                                .font(.system(size: 30, weight: .bold))
+                                .foregroundStyle(.white.opacity(index == activeLyricIndex ? 1 : 0.36))
+                                .blur(radius: index == activeLyricIndex ? 0 : 0.65)
+                                .frame(maxWidth: .infinity, alignment: .leading).id(index)
+                        }
+                    }
+                }.padding(.vertical, 30)
+            }
+            .onAppear {
+                if lyrics.indices.contains(activeLyricIndex) { reader.scrollTo(activeLyricIndex, anchor: .center) }
+            }
+            .onChange(of: activeLyricIndex) { _, index in
+                guard lyrics.indices.contains(index) else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(index, anchor: .center) }
+            }
+        }
+    }
+
+    private var queueContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                queueModeButton(shuffle ? "随机开启" : "随机", icon: "shuffle", active: shuffle, action: onShuffle)
+                queueModeButton(repeatLabel, icon: repeatMode == 2 ? "repeat.1" : "repeat", active: repeatMode != 0, action: onRepeat)
+            }
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("继续播放").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                    Text("接下来 \(upNext.count) 首").font(.system(size: 13)).foregroundStyle(muted)
+                }
+                Spacer()
+                Button("清空") { showingClearQueueConfirmation = true }
+                    .font(.system(size: 14)).foregroundStyle(muted).disabled(upNext.isEmpty)
+                    .accessibilityLabel("清空待播队列")
+            }.padding(.top, 4)
+            if upNext.isEmpty {
+                Text("待播队列为空").font(.system(size: 15)).foregroundStyle(muted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(upNext) { track in
+                        HStack(spacing: 8) {
+                            Button { onQueuePlay(track.id) } label: {
+                                HStack(spacing: 10) {
+                                    MXStudioRemoteCover(url: track.artworkURL)
+                                        .frame(width: 44, height: 44).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(track.title).font(.system(size: 16, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                                        Text(track.artist).font(.system(size: 13)).foregroundStyle(muted).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 0)
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            Menu {
+                                Button("立即播放", systemImage: "play.fill") { onQueuePlay(track.id) }
+                                Button("从队列移除", systemImage: "trash", role: .destructive) { onRemoveQueue(track.id) }
+                            } label: {
+                                Image(systemName: "ellipsis").foregroundStyle(muted).frame(width: 28, height: 44)
+                            }
+                        }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button("移除", role: .destructive) { onRemoveQueue(track.id) }
+                            }
+                    }.onMove(perform: onMoveQueue)
+                }.listStyle(.plain).scrollContentBackground(.hidden)
+                    .environment(\.editMode, .constant(.active))
+            }
+        }
+    }
+
+    private func queueModeButton(_ label: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(label, systemImage: icon).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(active ? Color.black : .white)
+                .frame(maxWidth: .infinity).frame(height: 39)
+                .background(active ? Color.white.opacity(0.86) : .white.opacity(0.14), in: Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    @MainActor private func fetchCover() async {
+        cover = nil
+        guard let url = song?.artworkURL, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        // Only request a larger size on the known NetEase image CDN when a
+        // size parameter is already present. Keep the unmodified URL fallback.
+        var candidates = [url]
+        if let host = url.host?.lowercased(), host.hasSuffix(".music.126.net"),
+           var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let items = parts.queryItems, items.contains(where: { $0.name == "param" }) {
+            parts.queryItems = items.map { $0.name == "param" ? URLQueryItem(name: "param", value: "1200y1200") : $0 }
+            if let larger = parts.url, larger != url { candidates.insert(larger, at: 0) }
+        }
+        for candidate in candidates {
+            var request = URLRequest(url: candidate)
+            request.timeoutInterval = 12
+            if let (data, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200,
+               let image = UIImage(data: data), !Task.isCancelled {
+                cover = image
+                return
+            }
+            if Task.isCancelled { return }
+        }
     }
 
     private func time(_ value: Double) -> String {
@@ -486,6 +367,16 @@ struct MXReferencePlayer: View {
         let n = Int(value)
         return String(format: "%d:%02d", n / 60, n % 60)
     }
+}
+
+private struct MXStudioSystemVolume: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: .zero)
+        view.showsRouteButton = false
+        view.tintColor = UIColor.white.withAlphaComponent(0.72)
+        return view
+    }
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
 }
 
 struct MXReferencePill: ButtonStyle {
@@ -505,8 +396,8 @@ struct MXReferencePill: ButtonStyle {
 struct MXLightAirPlayPicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView(frame: .zero)
-        picker.tintColor = UIColor(red: 117/255, green: 111/255, blue: 101/255, alpha: 1)
-        picker.activeTintColor = UIColor(red: 217/255, green: 72/255, blue: 43/255, alpha: 1)
+        picker.tintColor = UIColor.white.withAlphaComponent(0.65)
+        picker.activeTintColor = .white
         picker.prioritizesVideoDevices = false
         return picker
     }
