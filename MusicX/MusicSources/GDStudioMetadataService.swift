@@ -13,7 +13,63 @@ struct GDStudioMetadataService {
         self.session = session
     }
 
+    private struct StudioMediaResponse: Decodable {
+        let url: URL?
+        let lyric: String?
+        let tlyric: String?
+    }
+
+    private func studioMedia(_ operation: String, song: MusicSong) async throws -> StudioMediaResponse? {
+        guard [.netease, .qq, .kugou, .kuwo].contains(song.source),
+              !song.sourceID.isEmpty, !song.title.isEmpty else { return nil }
+        let address = StudioContentAPI().address
+        guard let server = StudioServer(address),
+              song.sourceID.range(of: "^[A-Za-z0-9_-]{1,128}$", options: .regularExpression) != nil,
+              var components = URLComponents(url: server.base
+                  .appendingPathComponent("api/v1/metadata")
+                  .appendingPathComponent(operation)
+                  .appendingPathComponent(song.source.rawValue)
+                  .appendingPathComponent(song.sourceID), resolvingAgainstBaseURL: false)
+        else { return nil }
+        var query = [
+            URLQueryItem(name: "title", value: song.title),
+            URLQueryItem(name: "artist", value: song.artist),
+            URLQueryItem(name: "album", value: song.album ?? ""),
+            URLQueryItem(name: "album_id", value: song.albumID ?? ""),
+            URLQueryItem(name: "album_mid", value: song.albumMid ?? ""),
+            URLQueryItem(name: "song_id", value: String(song.songId ?? 0)),
+            URLQueryItem(name: "media_mid", value: song.strMediaMid ?? ""),
+            URLQueryItem(name: "track_hash", value: song.hash ?? "")
+        ]
+        if let duration = song.duration, duration.isFinite, duration >= 0, duration <= 86400 {
+            query.append(.init(name: "duration", value: String(duration)))
+        }
+        components.queryItems = query
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw MusicSourceError.invalidResponse("Studio 元数据接口响应异常")
+        }
+        return try JSONDecoder().decode(StudioMediaResponse.self, from: data)
+    }
+
     func artworkURL(for song: MusicSong, size: Int = 500) async throws -> URL? {
+        let studioKey = "studio-artwork-v1|\(StudioContentAPI().address)|\(song.source.rawValue)|\(song.sourceID)"
+        if let cached: URL = await MusicCache.shared.value(for: studioKey) { return cached }
+        do {
+            if let url = try await studioMedia("artwork", song: song)?.url,
+               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil {
+                await MusicCache.shared.insert(url, for: studioKey, ttl: 7 * 24 * 60 * 60)
+                return url
+            }
+        } catch {
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
+        }
         guard let pictureID = song.pictureID, !pictureID.isEmpty else { return nil }
         let cacheKey = "artwork-url|\(song.source.rawValue)|\(pictureID)|\(size)"
         if let cached: URL = await MusicCache.shared.value(for: cacheKey) { return cached }
@@ -34,6 +90,22 @@ struct GDStudioMetadataService {
         let cacheKey = "lyrics-v2|\(song.source.rawValue)|\(lyricID)"
         if let cached: CachedLyrics = await MusicCache.shared.value(for: cacheKey) {
             return (cached.original, cached.translated)
+        }
+        let studioKey = "studio-lyrics-v1|\(StudioContentAPI().address)|\(song.source.rawValue)|\(song.sourceID)"
+        if let cached: CachedLyrics = await MusicCache.shared.value(for: studioKey) {
+            return (cached.original, cached.translated)
+        }
+        do {
+            if let media = try await studioMedia("lyrics", song: song),
+               let original = media.lyric, !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let value = CachedLyrics(original: original, translated: media.tlyric)
+                await MusicCache.shared.insert(value, for: studioKey, ttl: 7 * 24 * 60 * 60)
+                return (value.original, value.translated)
+            }
+        } catch {
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
         }
         if song.source == .qq {
             let started = Date()
