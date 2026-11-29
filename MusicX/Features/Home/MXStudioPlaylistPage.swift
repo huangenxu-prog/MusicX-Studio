@@ -126,7 +126,7 @@ struct MXStudioPlaylistPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("歌单").font(.system(size: 36, weight: .bold))
+            Text("发现").font(.system(size: 36, weight: .bold))
                 .foregroundStyle(.black)
                 .padding(.horizontal, inset).padding(.top, 12).padding(.bottom, 14)
             categoryBar
