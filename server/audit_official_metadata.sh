@@ -39,6 +39,7 @@ from pathlib import Path
 Path(sys.argv[1]).write_text("module.exports = "+json.dumps({"port":"9501","bindIp":"127.0.0.1","httpLog":False,"allowPublicDir":[],"password":secrets.token_urlsafe(24)})+";\n")
 PY
 chown "$account:$account" "$data/config.cjs"
+install -m 0600 -o "$account" -g "$account" /dev/null "$data/startup.log"
 started=0
 cleanup() {
   rc=$?
@@ -46,14 +47,17 @@ cleanup() {
   echo "AUDIT_EXIT=$rc"
 }
 trap cleanup EXIT
-systemd-run --unit="$hostunit" --uid="$account" --gid="$account" --working-directory="$(dirname "$entry")" --setenv=NODE_ENV=production --setenv=DATA_PATH="$data" --setenv=BIND_IP=127.0.0.1 --setenv=PORT="$port" --property=MemoryMax=512M --property=TasksMax=100 --property=NoNewPrivileges=yes --property=PrivateTmp=yes --property=UMask=0077 "$node" "$entry"
+systemd-run --unit="$hostunit" --uid="$account" --gid="$account" --working-directory="$(dirname "$entry")" --setenv=NODE_ENV=production --setenv=DATA_PATH="$data" --setenv=BIND_IP=127.0.0.1 --setenv=PORT="$port" --property=MemoryMax=512M --property=TasksMax=100 --property=NoNewPrivileges=yes --property=PrivateTmp=yes --property=UMask=0077 --property="StandardOutput=append:$data/startup.log" --property=StandardError=inherit "$node" "$entry"
 started=1
-for i in $(seq 1 60); do
-  systemctl is-active --quiet "$hostunit"
-  if curl -fsS --max-time 2 http://127.0.0.1:9501/ -o /dev/null 2>/dev/null; then break; fi
+for i in $(seq 1 90); do
+  systemctl is-active --quiet "$hostunit" || { echo HOST_STARTUP_FAILED; exit 1; }
+  if grep -Fq "App initialized successfully" "$data/startup.log" && curl -fsS --max-time 2 http://127.0.0.1:9501/ -o /dev/null 2>/dev/null; then break; fi
   sleep 1
 done
+# HTTP becomes available before the official host registers its upgrade handler.
+grep -Fq "App initialized successfully" "$data/startup.log" || { echo HOST_INITIALIZATION_TIMEOUT; exit 1; }
 curl -fsS --max-time 3 http://127.0.0.1:9501/ -o /dev/null
+echo HOST_INITIALIZED
 cat >"$data/audit.mjs" <<'JS'
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
