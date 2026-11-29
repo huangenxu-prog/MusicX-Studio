@@ -143,7 +143,6 @@ struct ContentView: View {
     @State private var appearanceMode = "light"
     @State private var lightLibrarySegment = "playlists"
     @State private var lightSearchPlaylistResults: [MusicPlaylist] = []
-    @State private var isLightSettingsPresented = false
     @State private var isLightSleepTimerPresented = false
     @AppStorage("musicx.sleepTimerDeadline.v1") private var sleepTimerDeadline: Double = 0
     @State private var sleepTimerTask: Task<Void, Never>?
@@ -152,8 +151,6 @@ struct ContentView: View {
     @State private var lightPlaylistMessage: String?
     @State private var lightPlaylistPreview: ImportedPlaylistSnapshot?
     @State private var isLightPlaylistLoading = false
-    @State private var isLightSourceAuthPresented = false
-    @State private var isLightLXSourcePresented = false
     @Namespace private var tabSelectionNamespace
     @State private var searchText = ""
     @State private var searchSuggestions = ["十年", "突然好想你", "晴天", "青花瓷"]
@@ -295,11 +292,6 @@ struct ContentView: View {
             else { studioNavigationPath[studioNavigationPath.count - 1] = entry }
         }
     }
-    @State private var isLXSourceTestPresented = false
-    @State private var isSourceAccessPromptPresented = false
-    @State private var sourceAccessPhrase = ""
-    @State private var isSourceAccessDeniedPresented = false
-    @State private var isSourceAccessGrantedPresented = false
 
     private var filteredSongs: [AppSong] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -375,12 +367,6 @@ struct ContentView: View {
 
     private var lightPresentedView: some View {
         lifecycleView
-            .sheet(isPresented: $isLightSettingsPresented) {
-                MXLightSettings(
-                    onSources: { isLightSettingsPresented = false; isLightSourceAuthPresented = true },
-                    onBackup: { isLightSettingsPresented = false; exportMusicBackup() },
-                    onRestore: { isLightSettingsPresented = false; isBackupImportPresented = true })
-            }
             .sheet(isPresented: $isLightPlaylistImportPresented) {
                 lightPlaylistImportSheet
             }
@@ -389,25 +375,7 @@ struct ContentView: View {
                     .presentationDetents([.height(430)])
                     .presentationDragIndicator(.hidden)
             }
-            .alert("音源管理", isPresented: $isLightSourceAuthPresented) {
-                SecureField("输入暗号", text: $sourceAccessPhrase)
-                Button("取消", role: .cancel) { sourceAccessPhrase = "" }
-                Button("验证") {
-                    if sourceAccessPhrase == "qianxiao" {
-                        isLightLXSourcePresented = true
-                    } else {
-                        backupNotice = "别闹，暗号不对。"
-                        isBackupNoticePresented = true
-                    }
-                    sourceAccessPhrase = ""
-                }
-            } message: {
-                Text("音源管理需要验证暗号")
-            }
-            .sheet(isPresented: $isLightLXSourcePresented) {
-                Text("音源由 Studio 服务端统一管理，客户端本地音源已禁用。").padding()
-                    .preferredColorScheme(.light)
-            }
+
     }
 
     private var lifecycleView: some View {
@@ -784,13 +752,8 @@ struct ContentView: View {
                     HStack {
                         Text("首页").font(.system(size: 36, weight: .bold))
                         Spacer()
-                        Button { isLightSettingsPresented = true } label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 22, weight: .medium))
-                                .frame(width: 44, height: 44)
-                                .glassEffect(.regular, in: .circle)
-                        }.buttonStyle(.plain).accessibilityLabel("设置")
-                    }.padding(.horizontal, MXStudioEditorialMetrics.inset)
+                    }.frame(minHeight: 44)
+                    .padding(.horizontal, MXStudioEditorialMetrics.inset)
                     studioHomeSections
                 }.padding(.top, 12).padding(.bottom, 160)
             }
@@ -877,7 +840,8 @@ struct ContentView: View {
                 },
                 onPlaylist: openLightPlaylist,
                 onImport: { isLightPlaylistImportPresented = true },
-                onSettings: { isLightSettingsPresented = true })
+                onBackup: exportMusicBackup,
+                onRestore: { isBackupImportPresented = true })
         }
     }
 
@@ -1867,13 +1831,6 @@ struct ContentView: View {
                     .accessibilityLabel("搜索音乐")
                     Menu {
                         Button {
-                            sourceAccessPhrase = ""
-                            isSourceAccessPromptPresented = true
-                        } label: {
-                            Label("音源管理", systemImage: "puzzlepiece.extension")
-                        }
-                        Divider()
-                        Button {
                             exportMusicBackup()
                         } label: {
                             Label("导出音乐收藏", systemImage: "square.and.arrow.up")
@@ -1892,36 +1849,7 @@ struct ContentView: View {
                             .overlay(Circle().stroke(Color(red: 0.19, green: 0.23, blue: 0.43), lineWidth: 1))
                     }
                     .accessibilityLabel("更多选项")
-                    .alert("嘘……这里是浅笑的秘密基地。", isPresented: $isSourceAccessPromptPresented) {
-                        SecureField("输入暗号", text: $sourceAccessPhrase)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("取消", role: .cancel) {
-                            sourceAccessPhrase = ""
-                        }
-                        Button("验证暗号") {
-                            if sourceAccessPhrase == "qianxiao" {
-                                isSourceAccessGrantedPresented = true
-                            } else {
-                                isSourceAccessDeniedPresented = true
-                            }
-                            sourceAccessPhrase = ""
-                        }
-                    } message: {
-                        Text("请对暗号，才能进入音源管理。")
-                    }
-                    .alert("别闹🙄，你又不是浅笑。", isPresented: $isSourceAccessDeniedPresented) {
-                        Button("好吧", role: .cancel) {}
-                    }
-                    .alert("暗号对上了，自己人，请进。", isPresented: $isSourceAccessGrantedPresented) {
-                        Button("进去看看") {
-                            isLXSourceTestPresented = true
-                        }
-                    }
-                    .sheet(isPresented: $isLXSourceTestPresented) {
-                        Text("音源由 Studio 服务端统一管理，客户端本地音源已禁用。").padding()
-                            .preferredColorScheme(.dark)
-                    }
+
                 }
 
                 HStack(spacing: 8) {
