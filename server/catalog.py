@@ -149,11 +149,16 @@ def compose(db,c):
     priority=[x["id"] for state in ("pin","lock","select") for x in choices if x["state"]==state]
     ids=dict.fromkeys(priority+([] if c["mode"]=="manual" else list(candidates)))
     items=[]
+    artist_names=set()
     for rid in ids:
         if rid in omitted:
             continue
         obj=materialize(db,rid,([candidates[rid]] if rid in candidates else [])+c["platforms"])
         if obj:
+            if c["type"]=="artists":
+                name=norm(obj.get("title"))
+                if name and name in artist_names:continue
+                if name:artist_names.add(name)
             items.append(obj)
         if len(items)>=c["count"]:
             break
