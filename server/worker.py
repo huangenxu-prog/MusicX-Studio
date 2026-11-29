@@ -126,6 +126,9 @@ def main():
                 if args.command=="tick":
                     tick(db)
                     refresh_details(db)
+                    from .hot_search import refresh as refresh_hot_search
+                    try: refresh_hot_search(db)
+                    except (OSError,ValueError,KeyError,TypeError,sqlite3.Error): print("HOT_SEARCH_REFRESH_FAILED",flush=True)
                 if args.command in ("tick","backup"):
                     directory=path.parent/"backups"
                     if args.command=="backup" or not (directory/time.strftime("studio-%Y%m%d.db",time.gmtime())).exists():

@@ -26,6 +26,17 @@ class StudioTest(unittest.TestCase):
         self.db=c.connect();self.addCleanup(self.db.close);c.init(self.db)
         self.client=TestClient(app);self.addCleanup(self.client.close)
 
+    def test_hot_search_last_good(self):
+        from . import hot_search as h
+        with patch("server.providers.request",side_effect=[
+            {"result":{"hots":[{"first":"夜曲"},{"first":"晴天"},{"first":"后来"}]}},
+            {"data":{"hotkey":[{"k":"夜曲"},{"k":"十年"},{"k":"海阔天空"}]}}]):
+            self.assertEqual(h.refresh(self.db),["夜曲","晴天","十年","后来","海阔天空"])
+        self.db.execute("UPDATE hot_search SET attempt=0");self.db.commit()
+        with patch("server.providers.request",side_effect=OSError("offline")):
+            self.assertEqual(len(h.refresh(self.db)),5)
+        self.assertEqual(h.read(self.db)[0],"夜曲")
+
     def test_identity(self):
         rid=c.record(self.db,song("wy","1"))
         self.assertEqual(rid,c.record(self.db,song("tx","2",duration=181)))

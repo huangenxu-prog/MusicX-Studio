@@ -79,16 +79,18 @@ def distinct_artist_sections(raw):
 def home(req:Request):
     with database() as db:
         row=db.execute("SELECT id,body,config FROM release ORDER BY id DESC LIMIT 1").fetchone()
+        from .hot_search import read as hot_words
+        hot=hot_words(db)
     if not row:
         raise HTTPException(503,"尚无已发布内容")
     body=distinct_artist_sections(row[1])
-    token="studio-"+str(row[0])+"-"+sha256(body.encode()).hexdigest()[:20]
+    token="studio-"+str(row[0])+"-"+sha256((body+cat.dump(hot)).encode()).hexdigest()[:20]
     etag='"'+token+'"'
     empty=not any(c["enabled"] for c in json.loads(row[2]))
     headers={"ETag":etag,"Cache-Control":"no-cache"}
     if req.headers.get("if-none-match")==etag:
         return Response(status_code=304,headers=headers)
-    prefix=cat.dump(dict(schema=1,revision=row[0],cacheTag=token,intentionallyEmpty=empty))
+    prefix=cat.dump(dict(schema=1,revision=row[0],cacheTag=token,intentionallyEmpty=empty,hotSearch=hot))
     return Response(prefix[:-1]+',"sections":'+body+'}',media_type="application/json",headers=headers)
 
 
