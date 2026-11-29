@@ -98,3 +98,5 @@
 
 ## Reuse existing home music styles from Search
 - User explicitly rejected adding any home category entrance. Home view, shelf layout and data sources stay unchanged. Search retains its six-card layout, but reads the existing MXStudioCover.categories catalog and invokes the exact same openStudioCover callback as Home, with identical title, keyword, artwork, immersive destination and native navigation. Removed duplicate artwork-empty search-only category route. Search scroll viewport clipping added to limit drawing outside its bounds; status-bar overlap requires device confirmation. No loading, parsing, server or playback changes. Existing category detail is reused, not a new separate screen.
+
+- User clarified Search layout is already correct. Removed the extra scroll viewport clipping added in #183; retain shared Home category route only. No layout adjustment.

@@ -581,7 +581,6 @@ struct MXLightSearch: View {
             .padding(.top, 18)
             .padding(.bottom, 30)
         }
-        .clipped()
         .background(Color.white)
         .sheet(isPresented: $showSearchHistory) {
             searchHistorySheet
