@@ -18,10 +18,10 @@ systemctl is-active --quiet musicxstudio-native-lx
 systemctl is-active --quiet musicxstudio
 exec 9>/run/musicxstudio-lx-audit-install.lock
 flock -n 9
-systemctl stop musicxstudio-lx-audit.timer 2>/dev/null || true
 if systemctl is-active --quiet musicxstudio-lx-audit.service; then
     echo "Audit already running; retry installation after it finishes"; exit 1
 fi
+systemctl stop musicxstudio-lx-audit.timer 2>/dev/null || true
 id "$account" >/dev/null 2>&1 || useradd --system --home-dir "$state/host" --shell /usr/sbin/nologin "$account"
 install -d -m 0755 "$base" "$report"
 install -d -m 0700 "$state"
@@ -52,12 +52,13 @@ def clone(a,b):
                     source.backup(target)
             else:
                 shutil.copyfile(p,q)
+                if p.stat().st_mode & 0o111:q.chmod(0o700)
 clone(src,dst)
 (dst/"temp").mkdir(exist_ok=True,mode=0o700)
 (dst/"config.cjs").write_text("module.exports = "+json.dumps(dict(port="9502",bindIp="127.0.0.1",httpLog=False,allowPublicDir=[],password=secrets.token_urlsafe(32)))+";\n")
 for p in [dst,*dst.rglob("*")]:
     os.chown(p,account.pw_uid,account.pw_gid)
-    p.chmod(0o700 if p.is_dir() else 0o600)
+    p.chmod(0o700 if p.is_dir() or p.stat().st_mode & 0o111 else 0o600)
 PY
 fi
 # Fetch the exact existing bundled inventory, not a mutable branch.
@@ -185,7 +186,13 @@ try{
               // Only after exact, independently baseline-approved URL resolution.
               // URL goes to the bounded verifier via stdin, never to argv or logs.
               const check=spawnSync('python3',['/opt/musicxstudio-lx-audit/media.py'],{input:JSON.stringify({url:result.url,quality:q}),encoding:'utf8',timeout:18000,maxBuffer:8192});
-              if(check.status===0){media=JSON.parse(check.stdout);status=media.status;}
+              if(check.status===0){media=JSON.parse(check.stdout);status=media.status;
+                if(status==="media_unavailable"){
+                  await sleep(750);
+                  const retry=spawnSync("python3",["/opt/musicxstudio-lx-audit/media.py"],{input:JSON.stringify({url:result.url,quality:q}),encoding:"utf8",timeout:18000,maxBuffer:8192});
+                  if(retry.status===0){media=JSON.parse(retry.stdout);status=media.status;media.retried=true;}
+                }
+              }
               else status='media_check_error';
             }
           }catch(e){if(e?.message==='AUDIT_SOURCE_CHANGED')throw e;status='resolve_error';}
@@ -357,7 +364,7 @@ def render(db,runid,started,inventory,rows,error):
             if p not in s["platforms"]:h.append("<td class='muted'>—</td>");continue
             rr=by[(fp,p)];n=sum(bool(r.get("track")) for r in rr);ok=sum(r["status"]=="audio_header_ok" for r in rr)
             note=Counter(r["status"] for r in rr)
-            h.append("<td class='"+("ok" if n and ok==n else "bad" if rr else "muted")+"' title='"+e(dict(note))+"'>"+(e(f"{ok}/{n}") if n else "未测")+"<br><small>"+e(", ".join(q+":"+str(sum(r["status"]=="audio_header_ok" and r["quality"]==q for r in rr))+"/"+str(sum(bool(r.get("track")) and r["quality"]==q for r in rr)) for q in QUALITIES))+"</small></td>")
+            h.append("<td class='"+("ok" if n and ok==n and all(any(r.get("track") and r["quality"]==q for r in rr) for q in QUALITIES) else "bad" if rr else "muted")+"' title='"+e(dict(note))+"'>"+(e(f"{ok}/{n}") if n else "未测")+"<br><small>"+e(", ".join(q+":"+str(sum(r["status"]=="audio_header_ok" and r["quality"]==q for r in rr))+"/"+str(sum(bool(r.get("track")) and r["quality"]==q for r in rr)) for q in QUALITIES))+"</small></td>")
         h.append("</tr>")
     h.append("</table><details><summary>本次详细结果</summary><table><tr><th>音源 / 平台</th><th>音质</th><th>曲目ID</th><th>结果</th><th>耗时(ms)</th></tr>")
     for r in rows:
@@ -527,6 +534,6 @@ systemctl start --no-block musicxstudio-lx-audit.service
 echo "AUDIT_INSTALLED: first run started; production configuration unchanged"
 echo "Report: https://8.153.96.190/lx-audit"
 echo "Report user: studioaudit"
-echo "Report password: $(cat "$passfile")"
+echo "Report password: view privately with cat $passfile (do not paste it into chat)"
 echo "Status: systemctl status musicxstudio-lx-audit.service --no-pager"
 echo "Logs: journalctl -u musicxstudio-lx-audit.service -n 30 --no-pager"
