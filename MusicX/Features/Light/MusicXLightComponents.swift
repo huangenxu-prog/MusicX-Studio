@@ -257,7 +257,7 @@ struct MXStudioHomeHero: View {
                 HStack(spacing: 8) {
                     card("每日推荐", subtitle: "为你精选的专属歌单", artwork: "studio_home_vinyl",
                          open: onDaily, play: onDailyPlay)
-                    card("我喜欢", subtitle: "收藏的每一首好音乐", artwork: "daily_recommend",
+                    card("我喜欢", subtitle: "收藏的每一首好音乐", artwork: "studio_home_favorites",
                          open: onFavorites, play: onFavoritesPlay)
                 }.padding(.horizontal, 18)
             }

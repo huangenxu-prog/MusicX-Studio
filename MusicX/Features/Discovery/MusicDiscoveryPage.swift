@@ -217,7 +217,7 @@ struct MusicDiscoveryPage: View {
                             playlistDetailHeader(title: dest.title, subtitle: nil, countLabel: "共 \(songs.count) 首歌曲", categoryLabel: title) {
                                 AsyncImage(url: dest.artwork) { phase in
                                     if let image = phase.image { image.resizable().scaledToFill() }
-                                    else { Image("featured_playlist").resizable().scaledToFill() }
+                                    else { Image("studio_scene_morning").resizable().scaledToFill() }
                                 }
                             }
                         case .daily: dailyDiscoveryHeader
@@ -481,7 +481,7 @@ struct MusicDiscoveryPage: View {
     private var featuredRecommendationHeader: some View {
         VStack(alignment: .leading, spacing: 15) {
             ZStack(alignment: .bottomLeading) {
-                Image("featured_playlist").resizable().scaledToFill()
+                Image("studio_scene_morning").resizable().scaledToFill()
                 LinearGradient(colors: [.clear, .black.opacity(0.56)], startPoint: .center, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("精选歌曲").font(.system(size: 27, weight: .bold)).foregroundStyle(.white)
@@ -550,7 +550,7 @@ struct MusicDiscoveryPage: View {
 
     private var dailyHeader: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Image("daily_recommend")
+            Image("studio_home_vinyl")
                 .resizable()
                 .scaledToFill()
                 .frame(maxWidth: .infinity)
@@ -1102,30 +1102,19 @@ struct MusicDiscoveryPage: View {
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
     }
 
-    private func albumArtworkName(title: String, artist: String) -> String {
-        switch title {
-        case "DUO": "album_01"
-        case "最伟大的作品": "album_02"
-        case "宇宙的有趣": "album_03"
-        case "LINK": "album_04"
-        case "幼鸟指南": "album_05"
-        default: artist == "陈奕迅" ? "album_01" : "album_02"
-        }
-    }
-
     // These names map to the six imported high-resolution catalog image sets.
     private func categoryArtworkName(for name: String) -> String {
         switch name {
-        case "开心愉悦", "华语流行精选": "category_chinese_pop"
-        case "温柔治愈": "playlist_relax"
-        case "放松舒缓": "category_light"
-        case "安静专注", "影视原声精选": "category_instrumental"
-        case "释放情绪": "category_rock"
-        case "夜晚助眠": "playlist_night"
-        case "本周编辑精选": "featured_playlist"
-        case "经典金曲精选": "category_classic"
-        case "通勤驾驶精选": "playlist_drive"
-        default: "category_singers"
+        case "开心愉悦", "华语流行精选": "studio_category_pop"
+        case "温柔治愈": "studio_scene_coffee"
+        case "放松舒缓": "studio_category_light"
+        case "安静专注", "影视原声精选": "studio_category_instrumental"
+        case "释放情绪": "studio_category_rock"
+        case "夜晚助眠": "studio_scene_sleep"
+        case "本周编辑精选": "studio_scene_morning"
+        case "经典金曲精选": "studio_category_classic"
+        case "通勤驾驶精选": "studio_scene_drive"
+        default: "studio_category_western"
         }
     }
 
@@ -1157,9 +1146,7 @@ struct MusicDiscoveryPage: View {
             countLabel: "音乐分类 · \(songs.count) 首",
             categoryLabel: "音乐分类"
         ) {
-            Image(artwork)
-                .resizable()
-                .scaledToFill()
+            HomeArtwork(name: artwork)
         }
     }
 
@@ -1293,9 +1280,7 @@ struct MusicDiscoveryPage: View {
     private func albumBanner(title: String, artist: String) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 16) {
-                Image(albumArtworkName(title: title, artist: artist))
-                    .resizable()
-                    .scaledToFill()
+                MXLightArtwork(url: songs.first?.artworkURL, size: 134)
                     .frame(width: 134, height: 134)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.16), lineWidth: 1))
@@ -1378,9 +1363,7 @@ struct MusicDiscoveryPage: View {
                         if let song {
                             SongArtworkView(song: song, tint: MusicXTheme.blue, size: 40)
                         } else {
-                            Image("player_cover")
-                                .resizable()
-                                .scaledToFill()
+                            HomeArtwork(name: "")
                                 .frame(width: 40, height: 40)
                                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         }
@@ -1434,9 +1417,7 @@ struct MusicDiscoveryPage: View {
     }
 
     private func playlistCardArtwork(for key: String, fallback: String, width: CGFloat, height: CGFloat, cornerRadius: CGFloat) -> some View {
-        Image(fallback)
-            .resizable()
-            .scaledToFill()
+        HomeArtwork(name: fallback)
             .frame(width: width, height: height)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -1445,12 +1426,12 @@ struct MusicDiscoveryPage: View {
 
     private var playlistGrid: some View {
         playlistCategoryGrid(items: [
-            PlaylistCardItem(title: "开心愉悦", subtitle: "明亮轻快，让好心情延续", artwork: "category_chinese_pop"),
-            PlaylistCardItem(title: "温柔治愈", subtitle: "温暖柔和，给情绪一点空间", artwork: "playlist_relax"),
-            PlaylistCardItem(title: "放松舒缓", subtitle: "舒缓节奏，放松身心", artwork: "category_light"),
-            PlaylistCardItem(title: "安静专注", subtitle: "纯音乐与轻旋律，适合专注", artwork: "category_instrumental"),
-            PlaylistCardItem(title: "释放情绪", subtitle: "用更有力量的节奏释放压力", artwork: "category_rock"),
-            PlaylistCardItem(title: "夜晚助眠", subtitle: "安静氛围，适合睡前聆听", artwork: "playlist_night")
+            PlaylistCardItem(title: "开心愉悦", subtitle: "明亮轻快，让好心情延续", artwork: "studio_category_pop"),
+            PlaylistCardItem(title: "温柔治愈", subtitle: "温暖柔和，给情绪一点空间", artwork: "studio_scene_coffee"),
+            PlaylistCardItem(title: "放松舒缓", subtitle: "舒缓节奏，放松身心", artwork: "studio_category_light"),
+            PlaylistCardItem(title: "安静专注", subtitle: "纯音乐与轻旋律，适合专注", artwork: "studio_category_instrumental"),
+            PlaylistCardItem(title: "释放情绪", subtitle: "用更有力量的节奏释放压力", artwork: "studio_category_rock"),
+            PlaylistCardItem(title: "夜晚助眠", subtitle: "安静氛围，适合睡前聆听", artwork: "studio_scene_sleep")
         ])
     }
 

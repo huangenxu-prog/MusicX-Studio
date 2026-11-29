@@ -23,10 +23,6 @@ jobs:
       - name: Prepare resources and generate Xcode project
         run: |
           brew install xcodegen
-          ASSET_CATALOG="$(find . -type d -name Assets.xcassets -print -quit)"
-          test -n "$ASSET_CATALOG"
-          unzip -oq "$ASSET_CATALOG/MusicX-SearchCategory-Assets.zip" -d "$ASSET_CATALOG"
-          rm "$ASSET_CATALOG/MusicX-SearchCategory-Assets.zip"
           unzip -oq MusicX-Studio-HomeAssets.zip -d MusicX/Assets.xcassets
           rm -f MusicX/Assets.xcassets/AppIcon.appiconset/AppIcon.svg
           xcodegen generate

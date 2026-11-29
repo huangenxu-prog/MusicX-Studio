@@ -34,3 +34,9 @@
 - 白底首页固定布局，三张横向渐变排行榜以 SwiftUI 绘制，场景和分类统一静态素材标识；使用已有 Studio feed 的新歌、推荐及歌手数据，不捏造榜单或歌手。
 - 新增歌单 Tab，统一首页/搜索/歌单/音乐库及详情底部原生 Liquid Glass 导航和迷你播放器；最低 iOS 26，禁用旧主题切换。旧经典视图及内页仍有待后续逐页清理。
 - 需上传根目录 MusicX-Studio-HomeAssets.zip，CI 解包并验证素材。未构建、未真机验收。完整场景内页排版另行处理，本次仅复用封面。
+
+## Studio 2.0 artwork-only cleanup
+- Retired 87 old tracked files (4826778 bytes), including obsolete artwork, old category archive and legacy asset scripts/workflows.
+- Kept uploaded MusicX-Studio-HomeAssets.zip unchanged. The approved favorites sunrise image remains byte-identical, moved from daily_recommend to studio_home_favorites. No approved visual changes.
+- Remapped retired category assets to approved Studio covers, removed fake album artwork; missing imagery uses native placeholders. CI validates only 19 approved asset sets and reports IPA size.
+- No change to playback, API, data or server. test only; build triggered by commit; not yet verified on device.

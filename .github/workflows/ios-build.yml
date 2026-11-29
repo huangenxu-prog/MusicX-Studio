@@ -49,17 +49,6 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Install search category photo assets
-        run: |
-          ASSET_CATALOG="$(find . -type d -name Assets.xcassets -print -quit)"
-          test -n "$ASSET_CATALOG"
-          unzip -oq "$ASSET_CATALOG/MusicX-SearchCategory-Assets.zip" -d "$ASSET_CATALOG"
-          rm "$ASSET_CATALOG/MusicX-SearchCategory-Assets.zip"
-          for n in 01 02 03 04 05 06; do
-            test -s "$ASSET_CATALOG/SearchCategory${n}.imageset/SearchCategory${n}.jpg"
-            plutil -lint "$ASSET_CATALOG/SearchCategory${n}.imageset/Contents.json" || python3 -m json.tool "$ASSET_CATALOG/SearchCategory${n}.imageset/Contents.json" >/dev/null
-          done
-
       - name: Install approved Studio 2.0 artwork
         run: |
           test -s MusicX-Studio-HomeAssets.zip
@@ -73,6 +62,23 @@ jobs:
           for name in pop classic light instrumental rock western; do
             test -s "MusicX/Assets.xcassets/studio_category_${name}.imageset/studio_category_${name}.jpg"
           done
+
+          test -s MusicX/Assets.xcassets/studio_home_favorites.imageset/studio_home_favorites.jpg
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json
+          root = Path("MusicX/Assets.xcassets")
+          allowed = {"AppIcon.appiconset", "studio_home_vinyl.imageset", "studio_home_favorites.imageset"}
+          allowed |= {"studio_scene_" + n + ".imageset" for n in "morning coffee reading seaside mountain rain sleep fitness focus drive".split()}
+          allowed |= {"studio_category_" + n + ".imageset" for n in "pop classic light instrumental rock western".split()}
+          actual = {p.name for p in root.iterdir() if p.is_dir()}
+          assert actual == allowed, (actual - allowed, allowed - actual)
+          for name in allowed:
+              folder = root / name
+              manifest = json.loads((folder / "Contents.json").read_text())
+              assert all((folder / row["filename"]).is_file() for row in manifest["images"] if "filename" in row), name
+          print("Verified Studio-only artwork catalog:", len(actual), "sets")
+          PYCODE
 
       - name: Generate Xcode project
         run: xcodegen generate
