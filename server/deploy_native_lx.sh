@@ -8,7 +8,7 @@ root="$PWD"
 revision=$(git rev-parse HEAD)
 node=$(command -v node)
 api=/opt/musicxstudio/server
-release="/opt/musicxstudio/lx/native-releases/$revision"
+release="/opt/musicxstudio/native-lx/$revision"
 host=musicxstudio-reference-anylisten.service
 old=musicxstudio-lx.service
 new=musicxstudio-native-lx.service
@@ -56,8 +56,9 @@ rollback() {
   fi
 }
 trap rollback EXIT
-install -d -m 0755 "$release"
+install -d -m 0755 "$release/server"
 install -m 0644 server/lx_native_worker.mjs "$release/"
+install -m 0644 server/{lx_ipc,lx_catalog_metadata,engine_contract}.py "$release/server/"
 cat >"$unit" <<EOF
 [Unit]
 Description=MusicX Studio native LX RPC transport
@@ -89,6 +90,7 @@ test -S "$socket"
 systemctl is-active --quiet "$new"
 # Confirm the service account can resolve the same three previously successful tracks.
 # This sends metadata only; never opens the returned media URL.
+cd "$release"
 runuser -u musicxstudio -- python3 - "$socket" <<'PY'
 import json, socket, sqlite3, sys, time
 from server.lx_ipc import resolve_local
@@ -104,6 +106,7 @@ with sqlite3.connect("file:/var/lib/musicxstudio/studio.db?mode=ro",uri=True) as
             raise RuntimeError("Native socket sample failed: "+platform)
         print("NATIVE_SOCKET_OK",platform,round((time.monotonic()-started)*1000),"ms",flush=True)
 PY
+cd "$root"
 changed=1
 for file in "${files[@]}"; do install -m 0644 "server/$file" "$api/$file"; done
 (cd /opt/musicxstudio && runuser -u musicxstudio -- /opt/musicxstudio/venv/bin/python -c 'import server.app')
