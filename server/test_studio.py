@@ -179,7 +179,7 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(ipc.call_args.args[1]["songId"],42)
             self.assertNotIn("unrelated",ipc.call_args.args[1])
             self.assertEqual(resolve_configured_track("tx","124","128k",item).status,Status.NO_MATCH)
-            with patch("server.studio_playback.resolve_local",return_value={"url":"https://audio.example.com/test.flac","quality":"flac","expires_in":0}):
+            with patch("server.studio_playback.resolve_local",return_value={"url":"http://audio.example.com/test.flac","quality":"flac","expires_in":0}):
                 self.assertEqual(resolve_configured_track("tx","123","flac",item).status,Status.OK)
         good=Result(Status.OK,"https://audio.example.com/test.mp3","128k",60)
         with patch("server.app.resolve_configured_track",return_value=good) as backend:
@@ -214,7 +214,7 @@ class StudioTest(unittest.TestCase):
             native.resolve.assert_not_called()
 
     def test_netease_configured_quality_and_cdn(self):
-        answer={"url":"https://audio.example.com/fixture.flac","track_id":"999","resolved_source":"wy","quality":"flac","expires_in":0}
+        answer={"url":"http://audio.example.com/fixture.flac","track_id":"999","resolved_source":"wy","quality":"flac","expires_in":0}
         with patch.dict(os.environ,STUDIO_LX_PLAYBACK="1"), patch("server.lx_ipc.resolve_local",return_value=answer) as lx:
             response=self.client.get("/api/v1/playback/wy/999",params={"title":"Fixture","quality":"flac"})
             self.assertEqual(response.status_code,200)
@@ -265,7 +265,9 @@ class StudioTest(unittest.TestCase):
         denied=Dispatcher([engine("lx",Result(Status.DENIED)),engine("native",good)])
         self.assertEqual(denied.resolve(track).status,Status.DENIED)
         self.assertEqual(calls,["lx"])
-        for url in ["http://audio.example.com/test","https://127.0.0.1/test","https://cloud.internal/test","https://user@audio.example.com/test"]:
+        http_good=Result(Status.OK,"http://audio.example.com/test","128k",0)
+        self.assertEqual(Dispatcher([engine("lx",http_good)]).resolve(track),http_good)
+        for url in ["ftp://audio.example.com/test","http://audio.example.com:443/test","http://127.0.0.1/test","https://127.0.0.1/test","https://cloud.internal/test","https://user@audio.example.com/test"]:
             bad=Dispatcher([engine("lx",Result(Status.OK,url,"128k",60))])
             self.assertEqual(bad.resolve(track).status,Status.NO_MATCH)
             self.assertEqual(bad.report()[0]["statuses"],{"error":1})
