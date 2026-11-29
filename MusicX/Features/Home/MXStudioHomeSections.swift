@@ -130,7 +130,7 @@ struct MXStudioArtistStrip: View {
     }
     var body: some View {
         MXStudioEditorialShelf(title: "艺人代表作") { width in
-            ForEach(uniqueArtists.prefix(12)) { artist in
+            ForEach(uniqueArtists.prefix(24)) { artist in
                 MXStudioZoomButton(coverAspect: 1, action: { onOpen(artist) }, sourceID: "home-artist-" + artist.id) {
                     MXStudioEditorialTile(title: artist.title, subtitle: "代表作品", width: width) {
                         MXStudioRemoteCover(url: artist.artworkURL, symbol: "person.fill")
