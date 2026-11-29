@@ -1172,7 +1172,7 @@ struct ContentView: View {
         MXStudioCoverGrid(title: "此刻心情", covers: MXStudioCover.scenes, onOpen: openStudioCover,
                           onMore: { selectedTab = .playlists }, horizontal: true)
         MXStudioHomeSongs(title: "新歌速递",
-                          songs: Array(newTracks.prefix(12)).map { lightSong(appSong(from: $0)) },
+                          songs: Array(newTracks.prefix(24)).map { lightSong(appSong(from: $0)) },
                           onMore: {
                               if let new, let server { discoveryRoute = .studio(StudioDestination(section: new, server: server)) }
                               else { discoveryRoute = .newReleases }
@@ -1188,7 +1188,7 @@ struct ContentView: View {
         MXStudioCoverGrid(title: "音乐风格", covers: MXStudioCover.categories, onOpen: openStudioCover,
                           onMore: { selectedTab = .playlists }, horizontal: true)
         MXStudioHomeSongs(title: "为你推荐",
-                          songs: Array(guessTracks.prefix(12)).map { lightSong(appSong(from: $0)) },
+                          songs: Array(guessTracks.prefix(24)).map { lightSong(appSong(from: $0)) },
                           onMore: {
                               if let guess, let server { discoveryRoute = .studio(StudioDestination(section: guess, server: server)) }
                           },
