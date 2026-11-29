@@ -748,11 +748,6 @@ struct ContentView: View {
         resetShuffleHistory()
     }
 
-    private func openLightScene(_ keyword: String) {
-        discoveryRoute = .musicCategory(title: keyword, subtitle: "音乐分类",
-                                         artwork: "", keyword: keyword)
-    }
-
     private func playLightHomeSong(_ id: Int) {
         guard let tapped = songs.first(where: { $0.id == id }),
               let track = tapped.onlineSong else { return }
@@ -838,7 +833,7 @@ struct ContentView: View {
                 searchText: $searchText, songs: filteredSongs.map(lightSong),
                 playlists: lightSearchPlaylistResults.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
-                isLoading: isSearching, onScene: openLightScene,
+                isLoading: isSearching, onScene: openStudioCover,
                 onSong: { id in
                     playLightSearchResult(id, from: "全部来源")
                 },

@@ -342,7 +342,7 @@ struct MXLightSearch: View {
     let currentTrackID: Int?
     let isPlaying: Bool
     let isLoading: Bool
-    let onScene: (String) -> Void
+    let onScene: (MXStudioCover) -> Void
     let onSong: (Int) -> Void
     let isFavorite: (Int) -> Bool
     let onFavorite: (Int) -> Void
@@ -441,21 +441,21 @@ struct MXLightSearch: View {
                     MXLightSectionTitle(title: "音乐分类", studioPalette: true).padding(.top, 24)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12),
                                         GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        ForEach(Array(["华语流行","经典老歌","轻音乐","纯音乐","摇滚","欧美音乐"].enumerated()),
-                                id: \.element) { i, item in
-                            MXStudioZoomButton(action: { onScene(item) }, sourceID: "search-scene-" + item) {
+                        ForEach(Array(MXStudioCover.categories.enumerated()),
+                                id: \.element.id) { i, cover in
+                            MXStudioZoomButton(action: { onScene(cover) }, sourceID: "search-scene-" + cover.id) {
                                 VStack(alignment: .leading, spacing: 12) {
                                     Image(systemName: ["music.note","opticaldisc","leaf","pianokeys",
                                                        "guitars","headphones"][i])
                                         .font(.system(size: 23))
-                                    Text(item).font(.system(size: 14, weight: .semibold))
+                                    Text(cover.keyword).font(.system(size: 14, weight: .semibold))
                                 }
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .frame(height: 84)
                                 .padding(.horizontal, 15)
                                 .background {
-                                    HomeArtwork(name: MXStudioCover.categories[i].asset)
+                                    HomeArtwork(name: cover.asset)
                                         .overlay {
                                             LinearGradient(colors: [.black.opacity(0.64), .black.opacity(0.12)],
                                                            startPoint: .leading, endPoint: .trailing)
@@ -581,6 +581,7 @@ struct MXLightSearch: View {
             .padding(.top, 18)
             .padding(.bottom, 30)
         }
+        .clipped()
         .background(Color.white)
         .sheet(isPresented: $showSearchHistory) {
             searchHistorySheet
