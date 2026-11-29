@@ -229,8 +229,10 @@ struct MXLightHome<Published: View>: View {
     let currentTrackID: Int?
     let isPlaying: Bool
     let onDaily: () -> Void
+    let onDailyPlay: () -> Void
     let onFavorites: () -> Void
     let onCharts: () -> Void
+    let onChart: (String) -> Void
     let onNew: () -> Void
     let onAllCollections: () -> Void
     let onScene: (String) -> Void
@@ -270,7 +272,7 @@ struct MXLightHome<Published: View>: View {
                     published()
                 } else {
                     MXStudioHomeHero(
-                        onDaily: onDaily, onDailyPlay: onDaily,
+                        onDaily: onDaily, onDailyPlay: onDailyPlay,
                         onRadio: { if let id = songs.randomElement()?.id { onSong(id) } }
                     )
                     MXStudioHomeSongs(title: "新歌速递", songs: Array(songs.prefix(6)),
@@ -279,7 +281,7 @@ struct MXLightHome<Published: View>: View {
                         MXStudioHomeTitle(title: "排行榜", onMore: onCharts)
                         HStack(spacing: 10) {
                             ForEach(["热歌榜", "新歌榜", "飙升榜"], id: \.self) { name in
-                                Button(action: onCharts) {
+                                Button { onChart(name) } label: {
                                     HomeArtwork(name: name == "热歌榜" ? "chart_hot" : name == "新歌榜" ? "chart_new" : "chart_rising")
                                         .aspectRatio(1, contentMode: .fit)
                                         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -346,9 +348,9 @@ struct MXStudioHomeHero: View {
                 .padding(.horizontal, 18)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    card("每日推荐", subtitle: "为你精选的专属歌单", artwork: "daily_recommend",
+                    card("每日推荐", subtitle: "为你精选的专属歌单", artwork: "studio_home_vinyl",
                          open: onDaily, play: onDailyPlay)
-                    card("随心听", subtitle: "发现更多好音乐", artwork: "home_hero",
+                    card("随心听", subtitle: "发现更多好音乐", artwork: "daily_recommend",
                          open: onRadio, play: onRadio)
                 }.padding(.horizontal, 18)
             }
