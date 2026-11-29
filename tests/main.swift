@@ -1,3 +1,5 @@
+import Foundation
+
 let favorites = Array(1...27)
 precondition(LibraryQueue.successor(in: favorites, after: 7, loops: false) == 9)
 precondition(LibraryQueue.successor(in: favorites, after: 26, loops: true) == 1)
@@ -79,3 +81,18 @@ precondition(secondCycle.count == 3 && !secondCycle.contains(current))
 let one = ShuffleCycle.candidates(in: [current], current: current, visited: &visited)
 precondition(one.isEmpty)
 print("Four playback modes, EOF boundaries, failure order and shuffle cycle passed")
+
+
+// Automatic quality: preserve real search metadata and keep older backups valid.
+let qualityFixture = Data(#"{"source":"wy","sourceID":"123","title":"fixture","artist":"artist","qualitys":{"128k":{"sizeStr":"3 MB"},"320k":{"sizeStr":null},"flac":{"hash":"format-specific"},"flac24bit":{}}}"#.utf8)
+let qualitySong = try JSONDecoder().decode(MusicSong.self, from: qualityFixture)
+precondition(MusicQuality.lossless.automaticCandidates(advertised: qualitySong.advertisedQualities) == [.lossless,.high,.standard])
+precondition(MusicQuality.high.automaticCandidates(advertised: qualitySong.advertisedQualities) == [.high,.standard])
+precondition(MusicQuality.lossless.automaticCandidates(advertised: ["320k"]) == [.high,.standard])
+precondition(MusicQuality.lossless.automaticCandidates(advertised: []) == [.standard])
+precondition(MusicQuality.standard.automaticCandidates(advertised: qualitySong.advertisedQualities) == [.standard])
+let legacyQualitySong = try JSONDecoder().decode(MusicSong.self, from: Data(#"{"source":"wy","sourceID":"123","title":"old","artist":"artist"}"#.utf8))
+precondition(legacyQualitySong.advertisedQualities.isEmpty)
+let roundTripQualitySong = try JSONDecoder().decode(MusicSong.self, from: JSONEncoder().encode(qualitySong))
+precondition(roundTripQualitySong.advertisedQualities == qualitySong.advertisedQualities)
+print("Automatic quality priority, legacy compatibility and metadata round trip passed")
