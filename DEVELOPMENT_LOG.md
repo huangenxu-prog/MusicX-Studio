@@ -57,3 +57,6 @@
 ## Immersive player
 - Replaced presentation only: shared transport/timeline/volume/footer across artwork, lyric and inline queue modes. Existing PlayerStore callbacks, repeat, shuffle, favorites, quality, sleep timer, queue reorder/remove/clear retained. System volume and existing AirPlay picker used; no fake lossless label or playlist-save/share functionality.
 - Artwork uses actual remote image; existing NetEase size parameter may request 1200px with original URL fallback. Low-resolution covers use contained square presentation, not stretched fullscreen; background alone blurred. No static asset required. Device rendering and build pending. No catalog/parser/server changes.
+
+## HD artwork phase 2
+- Part 2 upload confirmed byte-for-byte against local Git blob 25d8f034b253c61a40abc28dfa06c6525d63bb56 (372387 bytes). Four text-free scalable SVGs for favorites, shuffle, radio and discover. Installer validates both archives, disjoint replacement sets, manifests and remaining file inventory; 14 HD covers total, 13 legacy covers pending. Existing home hero already supplies its own SwiftUI text; no UI or playback changes. Build #167 succeeded before integration; next build pending.
