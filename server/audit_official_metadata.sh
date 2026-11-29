@@ -19,19 +19,28 @@ echo "d96a16a52b091aad192c57071a047863557f7030f5cebc76a8a6ad01a24e6557  $release
 if ! id "$account" >/dev/null 2>&1; then
   useradd --system --no-create-home --shell /usr/sbin/nologin "$account"
 fi
-stage=$(mktemp -d /opt/musicxstudio/metadata-audit.XXXXXX)
-chmod 755 "$stage"
+if [[ $# -gt 0 ]]; then
+  stage=$(realpath "$1")
+  [[ "$stage" =~ ^/opt/musicxstudio/metadata-audit\.[A-Za-z0-9]+$ && -d "$stage/host" && -d "$stage/rpc" && -d "$stage/data" ]]
+  echo "REUSE_AUDIT_DIR=$stage"
+else
+  stage=$(mktemp -d /opt/musicxstudio/metadata-audit.XXXXXX)
+  chmod 755 "$stage"
+  python3 -m zipfile -e "$release" "$stage/host"
+  cp -a "$rpc" "$stage/rpc"
+fi
 data="$stage/data"
-install -d -m 700 -o "$account" -g "$account" "$data" "$data/temp"
+install -d -m 700 -o "$account" -g "$account" "$data" "$data/app" "$data/cache" "$data/temp"
 echo "AUDIT_DIR=$stage"
-python3 -m zipfile -e "$release" "$stage/host"
 entry=$(find "$stage/host" -maxdepth 3 -type f -name index.cjs -print -quit)
 test -n "$entry"
-cp -a "$rpc" "$stage/rpc"
 chmod -R a+rX "$stage/host" "$stage/rpc"
 chown -R "$account:$account" "$stage/host"
+runuser -u "$account" -- test -w "$data/app"
 archive="$stage/online-metadata_v0.4.11.alix"
-curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 -o "$archive" https://github.com/any-listen/any-listen-extension-online-metadata/releases/download/v0.4.11/online-metadata_v0.4.11.alix
+if [[ ! -f "$archive" ]]; then
+  curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 -o "$archive" https://github.com/any-listen/any-listen-extension-online-metadata/releases/download/v0.4.11/online-metadata_v0.4.11.alix
+fi
 echo "5eb355e46a89b92ef1d44ecd42ab427c3665251d9b9e43f1ed7fb75f8636fb3e  $archive" | sha256sum -c -
 chmod 0644 "$archive"
 python3 - "$data/config.cjs" <<'PY'
@@ -50,7 +59,7 @@ cleanup() {
 trap cleanup EXIT
 systemd-run --unit="$hostunit" --uid="$account" --gid="$account" --working-directory="$(dirname "$entry")" --setenv=NODE_ENV=production --setenv=DATA_PATH="$data" --setenv=BIND_IP=127.0.0.1 --setenv=PORT="$port" --property=MemoryMax=512M --property=TasksMax=100 --property=NoNewPrivileges=yes --property=PrivateTmp=yes --property=UMask=0077 --property="StandardOutput=append:$data/startup.log" --property=StandardError=inherit "$node" "$entry"
 started=1
-for i in $(seq 1 90); do
+for i in $(seq 1 180); do
   systemctl is-active --quiet "$hostunit" || { echo HOST_STARTUP_FAILED; exit 1; }
   if grep -Fq "App initialized successfully" "$data/startup.log" && curl -fsS --max-time 2 http://127.0.0.1:9501/ -o /dev/null 2>/dev/null; then break; fi
   sleep 1
@@ -59,6 +68,7 @@ done
 grep -Fq "App initialized successfully" "$data/startup.log" || { echo HOST_INITIALIZATION_TIMEOUT; exit 1; }
 curl -fsS --max-time 3 http://127.0.0.1:9501/ -o /dev/null
 echo HOST_INITIALIZED
+if grep -Fq "SQLITE_CANTOPEN" "$data/startup.log"; then echo DATABASE_OPEN_FAILED; exit 1; fi
 # Keep the verified archive outside runtime-managed data/temp; confirm readability after startup.
 echo "5eb355e46a89b92ef1d44ecd42ab427c3665251d9b9e43f1ed7fb75f8636fb3e  $archive" | sha256sum -c -
 runuser -u "$account" -- test -r "$archive"
@@ -94,21 +104,31 @@ try {
   const ext=rpc.createRemoteGroup('extension',{timeout:30000});
   const before=await ext.getExtensionList();
   if(before.some(e=>e.id==='musicxstudio-lx-direct'))throw Error('Wrong host: playback extension present');
-  const parsed=await ext.downloadAndParseExtension(path.join(path.dirname(data),'online-metadata_v0.4.11.alix'));
-  if(parsed.id!=='online-metadata'||parsed.version!=='0.4.11')throw Error('Unexpected extension identity');
-  await ext.installExtension(parsed);
-  let loaded=(await ext.getExtensionList()).find(e=>e.id===parsed.id);
-  if(!loaded?.enabled)await ext.enableExtension(parsed.id);
-  loaded=(await ext.getExtensionList()).find(e=>e.id===parsed.id);
+  const extensionId='online-metadata';
+  let installed=before.find(e=>e.id===extensionId);
+  if(!installed){
+    const parsed=await ext.downloadAndParseExtension(path.join(path.dirname(data),'online-metadata_v0.4.11.alix'));
+    if(parsed.id!==extensionId||parsed.version!=='0.4.11')throw Error('Unexpected extension identity');
+    await ext.installExtension(parsed);
+    installed=(await ext.getExtensionList()).find(e=>e.id===extensionId);
+  }
+  if(installed?.version!=='0.4.11')throw Error('Unexpected installed extension version');
+  if(!installed.enabled)await ext.enableExtension(extensionId);
+  const loaded=(await ext.getExtensionList()).find(e=>e.id===extensionId);
+  console.log('EXTENSION_STATE',JSON.stringify({id:loaded?.id,version:loaded?.version,enabled:loaded?.enabled,loaded:loaded?.loaded,error:loaded?.errorMessage}));
   if(!loaded?.loaded)throw Error('Official metadata extension failed to load');
   await rpc.remote.inited();
-  const resources=(await ext.getResourceList()).resources??{};
   const platforms=['wy','tx','kg','kw'];
-  for(const p of platforms){
-    for(const type of ['musicSearch','songlistSearch','songlist','topSongs']){
-      if(!(resources[type]??[]).some(r=>r.id===p&&r.extensionId===parsed.id))throw Error('Missing registered resource '+p+' '+type);
-    }
+  const required=['musicSearch','songlistSearch','songlist','topSongs'];
+  let missing=[],resources={};
+  for(let i=0;i<40;i++){
+    resources=(await ext.getResourceList()).resources??{};
+    missing=platforms.flatMap(p=>required.filter(type=>!(resources[type]??[]).some(r=>r.id===p&&r.extensionId===extensionId)).map(type=>p+' '+type));
+    if(!missing.length)break;
+    await new Promise(resolve=>setTimeout(resolve,250));
   }
+  console.log('REGISTERED_RESOURCES',JSON.stringify(Object.fromEntries(required.map(type=>[type,(resources[type]??[]).map(r=>({id:r.id,extensionId:r.extensionId}))]))));
+  if(missing.length)throw Error('Missing registered resources: '+missing.join(', '));
   console.log('OFFICIAL_METADATA_READY',loaded.version);
   let failures=0;
   const probe=async(p,op,fn)=>{
@@ -127,7 +147,7 @@ try {
     }
   };
   await Promise.all(platforms.map(async source=>{
-    const common={source,extensionId:parsed.id};
+    const common={source,extensionId};
     await probe(source,'search',()=>rpc.remote.musicSearch({...common,name:'hello',page:1,limit:10}));
     const playlists=await probe(source,'playlist-search',()=>rpc.remote.songlistSearch({...common,keyword:'流行',page:1,limit:10}));
     if(playlists)await probe(source,'playlist-detail',()=>rpc.remote.songlistDetail({...common,id:String(playlists[0].id),page:1,limit:10}));
