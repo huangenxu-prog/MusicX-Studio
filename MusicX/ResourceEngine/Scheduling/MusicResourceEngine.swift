@@ -1,5 +1,9 @@
 import Foundation
 
+private struct StudioQualityUnavailable: Error {
+    let detail: String
+}
+
 private struct StudioNativeAudioProvider: MusicResourceProvider {
     let identifier = "studio-server"
     let displayName = "Studio 服务端解析"
@@ -54,7 +58,13 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else {
             let failure = try? JSONDecoder().decode(StudioPlaybackFailure.self, from: data)
-            throw MusicSourceError.noPlayableURL(source: song.source, details: failure?.detail ?? "Studio 服务端 HTTP \(http.statusCode)")
+            let detail = failure?.detail ?? "Studio 服务端 HTTP \(http.statusCode)"
+            // Only a missing address for this particular tier allows a lower
+            // tier on the same track. Never retry explicit authorization errors.
+            if http.statusCode == 404 && failure?.detail == "当前没有授权播放地址" {
+                throw StudioQualityUnavailable(detail: detail)
+            }
+            throw MusicSourceError.noPlayableURL(source: song.source, details: detail)
         }
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         guard reply.track_id == song.sourceID, reply.resolved_source == song.source.rawValue,
@@ -69,7 +79,7 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
               host.range(of: "^[0-9.]+$", options: .regularExpression) == nil
         else { return nil }
         guard let actualQuality = reply.quality, MusicQuality(rawValue: actualQuality) != nil else { return nil }
-        return ResolvedMusicResource(url: reply.url, providerID: identifier, providerName: displayName, expiresIn: reply.expires_in)
+        return ResolvedMusicResource(url: reply.url, providerID: identifier, providerName: displayName, expiresIn: reply.expires_in, actualQuality: actualQuality)
     }
 }
 
@@ -98,18 +108,29 @@ struct MusicResourceEngine {
         let provider = StudioNativeAudioProvider(session: session)
         let started = Date()
         do {
-            let requestedQuality = quality
-            guard let resource = try await provider.resolve(song: song, quality: requestedQuality),
-                  Self.isValidStreamURL(resource.url) else {
-                throw MusicSourceError.noPlayableURL(source: song.source, details: "Studio 服务端未返回可用地址")
+            let candidates = quality.automaticCandidates(advertised: song.advertisedQualities)
+            var unavailable = "Studio 服务端未返回可用地址"
+            for requestedQuality in candidates {
+                try Task.checkCancellation()
+                do {
+                    guard let resource = try await provider.resolve(song: song, quality: requestedQuality),
+                          Self.isValidStreamURL(resource.url) else {
+                        throw MusicSourceError.invalidResponse("Studio 播放地址无效")
+                    }
+                    try Task.checkCancellation()
+                    MusicSourceDiagnostics.shared.record(
+                        event: "resource-provider", source: song.source.rawValue,
+                        provider: resource.providerID, duration: Date().timeIntervalSince(started),
+                        result: "server_selected", detail: "track_id=\(song.sourceID); requested=\(requestedQuality.rawValue); actual=\(resource.actualQuality ?? "unknown")"
+                    )
+                    return resource
+                } catch let failure as StudioQualityUnavailable {
+                    unavailable = failure.detail
+                    // Lower advertised tier only; no provider substitution.
+                    continue
+                }
             }
-            try Task.checkCancellation()
-            MusicSourceDiagnostics.shared.record(
-                event: "resource-provider", source: song.source.rawValue,
-                provider: resource.providerID, duration: Date().timeIntervalSince(started),
-                result: "server_selected", detail: "track_id=\(song.sourceID); quality=\(requestedQuality.rawValue)"
-            )
-            return resource
+            throw MusicSourceError.noPlayableURL(source: song.source, details: unavailable)
         } catch {
             MusicSourceDiagnostics.shared.record(
                 event: "resource-provider", source: song.source.rawValue,
