@@ -246,9 +246,25 @@ def official_query(operation,platform,identity,keyword,page,limit):
         return collect_sources(lambda s:official.playlist_search(s,keyword,limit),limit)
     if operation=="genre":return collect_sources(lambda s:official.search(s,keyword,1,limit),limit)
     if operation=="scene":
+        # Editorial labels are not necessarily upstream playlist-search keywords.
+        aliases={"清晨醒脑":("早晨","晨间音乐"),"午后咖啡":("咖啡馆","午后"),
+                 "夜读时光":("阅读","夜读"),"海边漫听":("海边",),"山野远行":("旅行",),
+                 "雨天听歌":("雨天",),"深夜助眠":("助眠",),"运动健身":("健身",),
+                 "工作专注":("学习工作","专注"),"驾车随听":("驾车",),
+                 "华语经典金曲":("华语经典","经典老歌"),"纯音乐 钢琴":("钢琴纯音乐","纯音乐")}
         def one(s):
-            rows=official.playlist_search(s,keyword,6)
-            return official.full_playlist(s,rows[0]["sourceID"])[:limit] if rows else []
+            for word in dict.fromkeys((keyword,*aliases.get(keyword,()))):
+                try:
+                    lists=official.playlist_search(s,word,3)
+                except (OSError,ValueError,KeyError,TypeError):continue
+                for item in lists[:2]:
+                    try:
+                        # A scene is a bounded selection, not a full playlist-detail request.
+                        raw=official.request("songlistDetail",s,id=item["sourceID"],page=1,limit=min(limit,100))
+                        tracks=[official.song(s,row) for row in official.list_rows(raw)]
+                        if tracks:return tracks[:limit]
+                    except (OSError,ValueError,KeyError,TypeError):continue
+            return []
         return collect_sources(one,limit)
     if operation=="chart":
         ids={"热歌榜":("3778678","26"),"新歌榜":("3779629","27"),"飙升榜":("19723756","62")}
