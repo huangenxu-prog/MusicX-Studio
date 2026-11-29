@@ -511,3 +511,16 @@ class AlbumCatalogTest(unittest.TestCase):
         row["sourceID"]="a"*32
         with patch("server.album_catalog.subprocess.run",return_value=SimpleNamespace(stdout=json.dumps([row]).encode())):
             with self.assertRaises(ValueError):search("kg","Album",1,10)
+
+
+class SwiftMetadataContractTest(unittest.TestCase):
+    def test_qq_numeric_string_song_id_normalized(self):
+        from .official_metadata import song
+        for value,expected in (("42",42),(42,42),("bad",None),("",None),(True,None)):
+            row={"name":"Track","singer":"Artist","isLocal":False,"meta":{"source":"tx","musicId":"mid","songId":value,"albumId":123,"strMediaMid":"media","albumMid":"album"}}
+            result=song("tx",row)
+            self.assertEqual(result.get("songId"),expected)
+            self.assertEqual(result["albumID"],"123")
+            self.assertEqual(result["sourceID"],"mid")
+            self.assertIsInstance(result["title"],str)
+            self.assertIsInstance(result["artist"],str)
