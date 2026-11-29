@@ -23,7 +23,7 @@ def dump(obj):
 
 
 def defaults(kind, order):
-    return dict(id=kind, type=kind, name=TYPES[kind][0], position=order, count=12 if kind in ("artists","new","guess") else 6, enabled=True,
+    return dict(id=kind, type=kind, name=TYPES[kind][0], position=order, count=24 if kind in ("artists","new","guess") else 6, enabled=True,
                 platforms=(["wy","tx"] if kind=="daily" else PLATFORMS[:]), hours=12, mode="auto", choices=[])
 
 
@@ -150,6 +150,7 @@ def compose(db,c):
     ids=dict.fromkeys(priority+([] if c["mode"]=="manual" else list(candidates)))
     items=[]
     artist_names=set()
+    song_names=set()
     for rid in ids:
         if rid in omitted:
             continue
@@ -159,6 +160,10 @@ def compose(db,c):
                 name=norm(obj.get("title"))
                 if name and name in artist_names:continue
                 if name:artist_names.add(name)
+            if c["type"] in ("new","guess"):
+                key=(norm(obj.get("title")),norm(obj.get("artist")))
+                if all(key) and key in song_names:continue
+                if all(key):song_names.add(key)
             items.append(obj)
         if len(items)>=c["count"]:
             break
