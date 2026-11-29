@@ -2,7 +2,6 @@ import SwiftUI
 
 @main
 struct MusicXApp: App {
-    @AppStorage("musicx.appearance") private var appearance = "classic"
 
     #if DEBUG && targetEnvironment(simulator)
     init() {
@@ -18,7 +17,7 @@ struct MusicXApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .preferredColorScheme(appearance == "light" ? .light : .dark)
+                .preferredColorScheme(.light)
         }
     }
 }

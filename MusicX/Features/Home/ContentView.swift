@@ -24,12 +24,14 @@ private struct MusicXBackupDocument: FileDocument {
 
 private enum MainTab: String, CaseIterable {
     case home = "首页"
+    case playlists = "歌单"
     case search = "搜索"
     case library = "音乐库"
 
     var symbol: String {
         switch self {
         case .home: "house.fill"
+        case .playlists: "music.note"
         case .search: "magnifyingglass"
         case .library: "music.note"
         }
@@ -130,7 +132,7 @@ struct ContentView: View {
     @State private var studioRefreshToken: UUID?
 
     @State private var selectedTab: MainTab = .home
-    @AppStorage("musicx.appearance") private var appearanceMode = "classic"
+    @State private var appearanceMode = "light"
     @State private var lightLibrarySegment = "playlists"
     @State private var lightSearchPlaylistResults: [MusicPlaylist] = []
     @State private var isLightSettingsPresented = false
@@ -348,7 +350,6 @@ struct ContentView: View {
         lifecycleView
             .sheet(isPresented: $isLightSettingsPresented) {
                 MXLightSettings(
-                    appearance: $appearanceMode,
                     onSources: { isLightSettingsPresented = false; isLightSourceAuthPresented = true },
                     onBackup: { isLightSettingsPresented = false; exportMusicBackup() },
                     onRestore: { isLightSettingsPresented = false; isBackupImportPresented = true })
@@ -515,65 +516,16 @@ struct ContentView: View {
 
     private var appContent: some View {
         ZStack {
-            if appearanceMode == "light" {
-                (selectedTab == .home ? Color.white : MXLight.background).ignoresSafeArea()
-            } else {
-                MusicXPageBackground()
-            }
-            Group {
-                if appearanceMode == "light" {
-                    lightRootPage
-                } else {
-                    switch selectedTab {
-                    case .home: homePage
-                    case .search: searchPage
-                    case .library: libraryPage
-                    }
-                }
-            }
-            .id(selectedTab.rawValue + appearanceMode)
-            // Match native tab navigation: a subtle crossfade, rather than
-            // a horizontal page push that can look like a backwards gesture.
-            .transition(.opacity)
+            Color.white.ignoresSafeArea()
+            lightRootPage
+                .id(selectedTab.rawValue)
+                .transition(.opacity)
         }
-        // Tab transitions are a short 0.20 s crossfade; pushed pages keep
-        // their original 0.28 s right-side slide transitions.
         .animation(.easeInOut(duration: 0.20), value: selectedTab)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !(selectedTab == .search && searchFieldFocused) && !(selectedTab == .home && appearanceMode == "light") {
-                if appearanceMode == "light" {
-                    lightChrome
-                } else {
-                    VStack(spacing: 8) {
-                        miniPlayer
-                        tabBar
-                    }
-                    .padding(.top, 8)
-                    .padding(.bottom, 0)
-                    .offset(y: 16)
-                    .zIndex(20)
-                    .background {
-                        LinearGradient(colors: [Color(red: 0.015, green: 0.035, blue: 0.085).opacity(0.02),
-                                                       Color(red: 0.012, green: 0.025, blue: 0.065).opacity(0.90)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .ignoresSafeArea(edges: .bottom)
-                    }
-                }
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if appearanceMode == "light" && selectedTab == .home {
-                MXStudioHomeChrome(
-                    selectedTab: selectedTab.rawValue,
-                    onTab: { name in
-                        if let tab = MainTab.allCases.first(where: { $0.rawValue == name }) { selectedTab = tab }
-                    },
-                    now: currentSong.map(lightSong), isPlaying: playerStore.isPlaying,
-                    isResolving: isResolvingSong || playerStore.isBuffering,
-                    onPlayer: { isPlayerPresented = true },
-                    onPlayPause: { toggleCurrentPlayback() }, onNext: { stepSong(by: 1) }
-                )
+            if !(selectedTab == .search && searchFieldFocused) {
+                lightChrome
             }
         }
     }
@@ -608,19 +560,7 @@ struct ContentView: View {
                         isPlaying: playerStore.isPlaying
                     )
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if let now = currentSong {
-                            MXLightMiniPlayer(
-                                now: lightSong(now),
-                                isPlaying: playerStore.isPlaying,
-                                isResolving: isResolvingSong || playerStore.isBuffering,
-                                onPlayer: { isPlayerPresented = true },
-                                onPlayPause: { toggleCurrentPlayback() },
-                                onNext: { stepSong(by: 1) }
-                            )
-                            .padding(.top, 7)
-                            .padding(.bottom, 9)
-                            .background(MXLight.background.opacity(0.97))
-                        }
+                        studioChrome(selection: "歌单", fromDetail: true)
                     }
                 } else {
                     MusicDiscoveryPage(
@@ -813,35 +753,34 @@ struct ContentView: View {
     @ViewBuilder private var lightRootPage: some View {
         switch selectedTab {
         case .home:
-            MXLightHome(
-                usesStudio: studioFeed != nil,
-                published: { studioHomeSections },
-                songs: songs.map(lightSong), collections: homeOfficialCollections.map(lightPlaylist),
-                currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
-                onDaily: { discoveryRoute = .daily },
-                onDailyPlay: {
-                    Task { @MainActor in
-                        let queue = (try? await PlatformCollectionCatalog().firstTwoPlatformRecommendations(count: 50)) ?? []
-                        if let first = queue.first { playCollectionTrack(first, in: queue) }
-                        else { discoveryRoute = .daily }
-                    }
-                },
-                onFavorites: { discoveryRoute = .featuredPick },
-                onCharts: { discoveryRoute = .charts },
-                onChart: { name in discoveryRoute = .chart(name) },
-                onNew: { discoveryRoute = .newReleases },
-                onAllCollections: { discoveryRoute = .featuredPlaylists },
-                onScene: openLightScene,
-                onSong: playLightHomeSong,
-                isFavorite: { id in favorites.contains(id) },
-                onFavorite: { id in
-                    if let track = songs.first(where: { $0.id == id }) { toggleFavorite(track) }
-                },
-                onCollection: openLightPlaylist,
-                onAlbum: { name, artist in discoveryRoute = .album(title: name, artist: artist) },
-                onArtist: openLightArtist,
-                onSettings: { isLightSettingsPresented = true },
-                onRefresh: { await refreshGlobalCatalog() })
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack {
+                        Text("首页").font(.system(size: 36, weight: .bold))
+                        Spacer()
+                        Button { isLightSettingsPresented = true } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 22, weight: .medium))
+                                .frame(width: 44, height: 44)
+                                .glassEffect(.regular, in: .circle)
+                        }.buttonStyle(.plain).accessibilityLabel("设置")
+                    }.padding(.horizontal, 18)
+                    studioHomeSections
+                }.padding(.top, 12).padding(.bottom, 18)
+            }
+            .refreshable { await refreshGlobalCatalog() }
+            .background(Color.white)
+        case .playlists:
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text("歌单").font(.system(size: 36, weight: .bold))
+                        .padding(.horizontal, 18)
+                    MXStudioCoverGrid(title: "推荐歌单", covers: MXStudioCover.scenes,
+                                      onOpen: openStudioCover)
+                    MXStudioCoverGrid(title: "音乐分类", covers: MXStudioCover.categories,
+                                      onOpen: openStudioCover)
+                }.padding(.top, 12).padding(.bottom, 18)
+            }.background(Color.white)
         case .search:
             MXLightSearch(
                 searchText: $searchText, songs: filteredSongs.map(lightSong),
@@ -907,12 +846,20 @@ struct ContentView: View {
     }
 
     private var lightChrome: some View {
-        MXLightChrome(
-            selectedTab: selectedTab.rawValue,
+        studioChrome(selection: selectedTab.rawValue, fromDetail: false)
+    }
+
+    private func studioChrome(selection: String, fromDetail: Bool) -> some View {
+        MXStudioHomeChrome(
+            selectedTab: selection,
             onTab: { name in
-                if let tab = MainTab.allCases.first(where: { $0.rawValue == name }) {
-                    selectedTab = tab
+                guard let tab = MainTab(rawValue: name) else { return }
+                if fromDetail {
+                    lightRouteHistory.removeAll()
+                    isDiscoveryPopping = true
+                    discoveryRoute = nil
                 }
+                selectedTab = tab
             },
             now: currentSong.map(lightSong),
             isPlaying: playerStore.isPlaying,
@@ -1087,69 +1034,91 @@ struct ContentView: View {
         .ignoresSafeArea(edges: .top)
     }
 
+    private func openStudioCover(_ cover: MXStudioCover) {
+        pushLightRoute(.musicCategory(title: cover.title,
+                                       subtitle: cover.isScene ? "场景歌单" : "音乐分类",
+                                       artwork: cover.asset, keyword: cover.keyword))
+    }
+
+    private func studioChart(_ chart: MXStudioChart, play: Bool) {
+        if let server = StudioServer(studioAddress),
+           let section = studioFeed?.sections.first(where: { $0.type == "charts" }),
+           let item = section.items.first(where: { $0.title.contains(chart.match) }) {
+            let dest = StudioDestination(item: item, server: server)
+            if play {
+                Task { @MainActor in
+                    let tracks = (try? await dest.load()) ?? []
+                    if let first = tracks.first { playCollectionTrack(first, in: tracks) }
+                    else { discoveryRoute = .studio(dest) }
+                }
+            } else { discoveryRoute = .studio(dest) }
+        } else if play {
+            Task { @MainActor in
+                let tracks = (try? await MusicCatalogSearchEngine().toplist(chart.route, count: 50)) ?? []
+                if let first = tracks.first { playCollectionTrack(first, in: tracks) }
+                else { discoveryRoute = .chart(chart.route) }
+            }
+        } else { discoveryRoute = .chart(chart.route) }
+    }
+
     @ViewBuilder
     private var studioHomeSections: some View {
-        if let feed = studioFeed, let server = StudioServer(studioAddress) {
-            let sections = feed.sections.filter { !$0.items.isEmpty }
-            let daily = sections.first { $0.type == "daily" }
-            let radio = sections.first { $0.type == "radio" }
-            let new = sections.first { $0.type == "new" }
-            let charts = sections.first { $0.type == "charts" }
-            MXStudioHomeHero(
-                onDaily: {
-                    if let daily { discoveryRoute = .studio(StudioDestination(section: daily, server: server)) }
-                    else { discoveryRoute = .daily }
-                },
-                onDailyPlay: {
-                    let queue = daily?.items.compactMap(\.song) ?? []
-                    if let first = queue.first { playCollectionTrack(first, in: queue) }
-                    else { discoveryRoute = .daily }
-                },
-                onRadio: {
-                    let queue = (radio?.items.compactMap(\.song) ?? []).shuffled()
-                    if let first = queue.first { playCollectionTrack(first, in: queue) }
-                    else if let radio { discoveryRoute = .studio(StudioDestination(section: radio, server: server)) }
-                }
-            )
-            if let new {
-                let tracks = new.items.compactMap(\.song)
-                MXStudioHomeSongs(title: new.name,
-                    songs: Array(tracks.prefix(6)).map { lightSong(appSong(from: $0)) },
-                    onMore: { discoveryRoute = .studio(StudioDestination(section: new, server: server)) },
-                    onSong: { id in
-                        if let song = tracks.first(where: { stableSongID($0) == id }) { playCollectionTrack(song, in: tracks) }
-                    })
-            }
-            if let charts {
-                VStack(alignment: .leading, spacing: 12) {
-                    MXStudioHomeTitle(title: charts.name, onMore: {
-                        discoveryRoute = .charts
-                    })
-                    let width = max(1, (UIScreen.main.bounds.width - 56) / 3)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 10) {
-                            ForEach(Array(charts.items.enumerated()), id: \.element.id) { index, item in
-                                Button {
-                                    discoveryRoute = .studio(StudioDestination(item: item, server: server))
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        HomeArtwork(name: item.title.contains("飙升") ? "chart_rising" : item.title.contains("新歌") ? "chart_new" : "chart_hot")
-                                            .frame(width: width, height: width)
-                                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                                        Text(item.title).font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(Color.black).lineLimit(1)
-                                    }.frame(width: width, alignment: .leading)
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }.padding(.horizontal, 18)
-            }
-            ForEach(sections.filter { !["radio", "daily", "new", "charts"].contains($0.type) }) { section in
-                publishedSection(section, server: server, light: true)
-                    .padding(.horizontal, 18)
+        let sections = studioFeed?.sections ?? []
+        let daily = sections.first { $0.type == "daily" }
+        let new = sections.first { $0.type == "new" }
+        let guess = sections.first { $0.type == "guess" }
+        let artists = sections.first { $0.type == "artists" }
+        let server = StudioServer(studioAddress)
+        let newTracks = new?.items.compactMap(\.song) ?? []
+        let guessTracks = guess?.items.compactMap(\.song) ?? []
+        MXStudioHomeHero(
+            onDaily: {
+                if let daily, let server { discoveryRoute = .studio(StudioDestination(section: daily, server: server)) }
+                else { discoveryRoute = .daily }
+            },
+            onDailyPlay: {
+                if let first = daily?.items.compactMap(\.song).first {
+                    playCollectionTrack(first, in: daily?.items.compactMap(\.song) ?? [])
+                } else { discoveryRoute = .daily }
+            },
+            onRadio: { discoveryRoute = .featuredPick }
+        )
+        MXStudioChartStrip(onMore: { discoveryRoute = .charts }, onChart: studioChart)
+        MXStudioHomeSongs(title: "新歌速递",
+                          songs: Array(newTracks.prefix(6)).map { lightSong(appSong(from: $0)) },
+                          onMore: {
+                              if let new, let server { discoveryRoute = .studio(StudioDestination(section: new, server: server)) }
+                              else { discoveryRoute = .newReleases }
+                          },
+                          onSong: { id in
+                              if let song = newTracks.first(where: { stableSongID($0) == id }) { playCollectionTrack(song, in: newTracks) }
+                          })
+        MXStudioCoverGrid(title: "推荐歌单", covers: MXStudioCover.scenes, onOpen: openStudioCover,
+                          onMore: { selectedTab = .playlists })
+        MXStudioCoverGrid(title: "音乐分类", covers: MXStudioCover.categories, onOpen: openStudioCover,
+                          onMore: { selectedTab = .playlists })
+        if let artists, let server, !artists.items.isEmpty {
+            MXStudioArtistStrip(items: artists.items) { item in
+                discoveryRoute = .studio(StudioDestination(item: item, server: server))
             }
         }
+        VStack(alignment: .leading, spacing: 10) {
+            MXStudioHomeTitle(title: "猜你喜欢", onMore: {
+                if let guess, let server { discoveryRoute = .studio(StudioDestination(section: guess, server: server)) }
+                else { discoveryRoute = .featuredPick }
+            })
+            if guessTracks.isEmpty {
+                Text("暂无推荐歌曲").font(.system(size: 13)).foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(guessTracks.prefix(3).enumerated()), id: \.element.id) { index, track in
+                    let song = appSong(from: track)
+                    MXLightTrackRow(track: lightSong(song), index: index,
+                                    onPlay: { playCollectionTrack(track, in: guessTracks) },
+                                    onFavorite: { toggleFavorite(song) }, favorite: favorites.contains(song.id),
+                                    isCurrent: currentSong?.id == song.id, isPlaying: playerStore.isPlaying)
+                }
+            }
+        }.padding(.horizontal, 18)
     }
 
     @ViewBuilder
@@ -1840,12 +1809,6 @@ struct ContentView: View {
                             Label("音源管理", systemImage: "puzzlepiece.extension")
                         }
                         Divider()
-                        Menu {
-                            Button("经典版") { appearanceMode = "classic" }
-                            Button("浅色版") { appearanceMode = "light" }
-                        } label: {
-                            Label("外观主题", systemImage: "paintbrush")
-                        }
                         Button {
                             exportMusicBackup()
                         } label: {

@@ -192,8 +192,13 @@ struct MXReferenceDetail: View {
     private var playlistIntro: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack(alignment: .top, spacing: 18) {
-                MXLightArtwork(url: headerCover, size: 135, variant: 0)
-                    .shadow(color: MXLight.shadow, radius: 12, y: 5)
+                if case .musicCategory(_, _, let artwork, _) = route, !artwork.isEmpty {
+                    Image(artwork).resizable().scaledToFill().frame(width: 135, height: 135)
+                        .clipped().clipShape(RoundedRectangle(cornerRadius: 12))
+                } else {
+                    MXLightArtwork(url: headerCover, size: 135, variant: 0)
+                        .shadow(color: MXLight.shadow, radius: 12, y: 5)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     if let playlistInfo {
                         Text(playlistInfo.source.displayName + " · 推荐歌单")
@@ -512,6 +517,8 @@ struct MXReferenceDetail: View {
                         $0.artist.localizedCaseInsensitiveContains(keyword)
                         && ids.insert($0.id).inserted
                     }
+                } else if subtitle == "场景歌单" {
+                    tracks = try await catalog.playlistTracks(keyword: keyword, count: 50, forceRefresh: forceRefresh)
                 } else {
                     tracks = try await catalog.search(
                         keyword: keyword, source: .netease, count: 50)

@@ -23,13 +23,15 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -showsdks | grep iphoneos26
 
       - name: Test Studio cached launch and outage recovery
         run: |
@@ -57,8 +59,19 @@ jobs:
             plutil -lint "$ASSET_CATALOG/SearchCategory${n}.imageset/Contents.json" || python3 -m json.tool "$ASSET_CATALOG/SearchCategory${n}.imageset/Contents.json" >/dev/null
           done
 
-      - name: Render app icon asset
-        run: swift scripts/render-app-icon.swift
+      - name: Install approved Studio 2.0 artwork
+        run: |
+          test -s MusicX-Studio-HomeAssets.zip
+          unzip -oq MusicX-Studio-HomeAssets.zip -d MusicX/Assets.xcassets
+          rm -f MusicX/Assets.xcassets/AppIcon.appiconset/AppIcon.svg
+          test -s MusicX/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          test -s MusicX/Assets.xcassets/studio_home_vinyl.imageset/studio_home_vinyl.jpg
+          for name in morning coffee reading seaside mountain rain sleep fitness focus drive; do
+            test -s "MusicX/Assets.xcassets/studio_scene_${name}.imageset/studio_scene_${name}.jpg"
+          done
+          for name in pop classic light instrumental rock western; do
+            test -s "MusicX/Assets.xcassets/studio_category_${name}.imageset/studio_category_${name}.jpg"
+          done
 
       - name: Generate Xcode project
         run: xcodegen generate

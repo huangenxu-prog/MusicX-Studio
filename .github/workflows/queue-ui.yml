@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +27,8 @@ jobs:
           test -n "$ASSET_CATALOG"
           unzip -oq "$ASSET_CATALOG/MusicX-SearchCategory-Assets.zip" -d "$ASSET_CATALOG"
           rm "$ASSET_CATALOG/MusicX-SearchCategory-Assets.zip"
-          swift scripts/render-app-icon.swift
+          unzip -oq MusicX-Studio-HomeAssets.zip -d MusicX/Assets.xcassets
+          rm -f MusicX/Assets.xcassets/AppIcon.appiconset/AppIcon.svg
           xcodegen generate
       - name: Exercise favorites and recent-play queues on iPhone simulator
         run: |

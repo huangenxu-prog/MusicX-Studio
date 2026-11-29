@@ -221,155 +221,6 @@ struct MXLightTrackRow: View {
     }
 }
 
-struct MXLightHome<Published: View>: View {
-    let usesStudio: Bool
-    @ViewBuilder let published: () -> Published
-    let songs: [MXLightTrack]
-    let collections: [MXLightCollection]
-    let currentTrackID: Int?
-    let isPlaying: Bool
-    let onDaily: () -> Void
-    let onDailyPlay: () -> Void
-    let onFavorites: () -> Void
-    let onCharts: () -> Void
-    let onChart: (String) -> Void
-    let onNew: () -> Void
-    let onAllCollections: () -> Void
-    let onScene: (String) -> Void
-    let onSong: (Int) -> Void
-    let isFavorite: (Int) -> Bool
-    let onFavorite: (Int) -> Void
-    let onCollection: (String) -> Void
-    let onAlbum: (String, String) -> Void
-    let onArtist: (String) -> Void
-    let onSettings: () -> Void
-    var onRefresh: () async -> Void = {}
-
-    private var albums: [MXLightTrack] {
-        var seen = Set<String>()
-        return songs.filter {
-            !$0.album.isEmpty && seen.insert($0.album + "|" + $0.artist).inserted
-        }
-    }
-    private var artists: [MXLightTrack] {
-        var seen = Set<String>()
-        return songs.filter { !$0.artist.isEmpty && seen.insert($0.artist).inserted }
-    }
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 28) {
-                HStack(alignment: .top) {
-                    Text("首页").font(.system(size: 36, weight: .bold)).foregroundStyle(Color.black)
-                    Spacer()
-                    Button(action: onSettings) {
-                        Image(systemName: "gearshape").font(.system(size: 22, weight: .medium))
-                            .foregroundStyle(Color.black).frame(width: 44, height: 44)
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().stroke(.white.opacity(0.9), lineWidth: 1))
-                    }.buttonStyle(.plain).accessibilityLabel("设置")
-                }.padding(.horizontal, 18)
-                if usesStudio {
-                    published()
-                } else {
-                    MXStudioHomeHero(
-                        onDaily: onDaily, onDailyPlay: onDailyPlay,
-                        onRadio: { if let id = songs.randomElement()?.id { onSong(id) } }
-                    )
-                    MXStudioHomeSongs(title: "新歌速递", songs: Array(songs.prefix(6)),
-                                      onMore: onNew, onSong: onSong)
-                    VStack(alignment: .leading, spacing: 12) {
-                        MXStudioHomeTitle(title: "排行榜", onMore: onCharts)
-                        HStack(spacing: 10) {
-                            ForEach(["热歌榜", "新歌榜", "飙升榜"], id: \.self) { name in
-                                Button { onChart(name) } label: {
-                                    HomeArtwork(name: name == "热歌榜" ? "chart_hot" : name == "新歌榜" ? "chart_new" : "chart_rising")
-                                        .aspectRatio(1, contentMode: .fit)
-                                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                                        .accessibilityLabel(name)
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }.padding(.horizontal, 18)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 9) {
-                            ForEach(["驾车", "通勤", "专注", "放松", "睡前"], id: \.self) { title in
-                                Button(title) { onScene(title) }
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(Color.black)
-                                    .padding(.horizontal, 17).frame(height: 40)
-                                    .background(Color.gray.opacity(0.10), in: Capsule())
-                            }
-                        }.padding(.horizontal, 18)
-                    }
-                VStack(alignment: .leading, spacing: 13) {
-                    MXLightSectionTitle(title: "精选专辑")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(Array(albums.prefix(8).enumerated()), id: \.element.id) { i, song in
-                                Button { onAlbum(song.album, song.artist) } label: {
-                                    VStack(alignment: .leading, spacing: 7) {
-                                        MXLightArtwork(url: song.artworkURL, size: 142, variant: i)
-                                        Text(song.album)
-                                            .font(.system(size: 14, weight: .semibold))
-                                            .foregroundStyle(MXLight.ink).lineLimit(1)
-                                        Text(song.artist).font(.system(size: 12))
-                                            .foregroundStyle(MXLight.muted).lineLimit(1)
-                                    }
-                                    .frame(width: 142, alignment: .leading)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 18)
-
-                VStack(alignment: .leading, spacing: 13) {
-                    MXLightSectionTitle(title: "热门歌手")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 16) {
-                            ForEach(Array(artists.prefix(9).enumerated()), id: \.element.id) { i, track in
-                                Button { onArtist(track.artist) } label: {
-                                    VStack(spacing: 8) {
-                                        MXLightArtwork(url: track.artworkURL, size: 73, variant: i)
-                                            .clipShape(Circle())
-                                        Text(track.artist).font(.system(size: 13))
-                                            .foregroundStyle(MXLight.ink).lineLimit(1)
-                                    }
-                                    .frame(width: 73)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 18)
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        MXStudioHomeTitle(title: "推荐歌单", onMore: onAllCollections)
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 14) {
-                            ForEach(Array(collections.prefix(12).enumerated()), id: \.element.id) { index, item in
-                                Button { onCollection(item.id) } label: {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        GeometryReader { proxy in
-                                            MXLightArtwork(url: item.artworkURL, size: proxy.size.width, variant: index)
-                                        }.aspectRatio(1, contentMode: .fit)
-                                        Text(item.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                    }.foregroundStyle(Color.black)
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }.padding(.horizontal, 18)
-                }
-            }
-            .padding(.top, 16)
-            .padding(.bottom, 148)
-        }
-        .refreshable { await onRefresh() }
-        .background(Color.white)
-    }
-}
-
 // Home-only presentation components. Real server artwork and existing actions remain authoritative.
 struct MXStudioHomeTitle: View {
     let title: String
@@ -405,7 +256,7 @@ struct MXStudioHomeHero: View {
                 HStack(spacing: 8) {
                     card("每日推荐", subtitle: "为你精选的专属歌单", artwork: "studio_home_vinyl",
                          open: onDaily, play: onDailyPlay)
-                    card("随心听", subtitle: "发现更多好音乐", artwork: "daily_recommend",
+                    card("我喜欢", subtitle: "收藏的每一首好音乐", artwork: "daily_recommend",
                          open: onRadio, play: onRadio)
                 }.padding(.horizontal, 18)
             }
@@ -413,8 +264,8 @@ struct MXStudioHomeHero: View {
     }
     private func card(_ title: String, subtitle: String, artwork: String,
                       open: @escaping () -> Void, play: @escaping () -> Void) -> some View {
-        let width = UIScreen.main.bounds.width * 0.65
-        let height = width * 0.91
+        let width = UIScreen.main.bounds.width * 0.64
+        let height = width * 0.505
         return ZStack(alignment: .bottomTrailing) {
             Button(action: open) {
                 ZStack(alignment: .bottomLeading) {
@@ -429,7 +280,7 @@ struct MXStudioHomeHero: View {
             Button(action: play) {
                 Image(systemName: "play.fill").font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white).frame(width: 40, height: 40)
-                    .background(.white.opacity(0.32), in: Circle())
+                    .glassEffect(.regular.tint(.white.opacity(0.18)), in: .circle)
             }.buttonStyle(.plain).padding(12).accessibilityLabel("播放" + title)
         }.frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -445,7 +296,7 @@ struct MXStudioHomeSongs: View {
         VStack(alignment: .leading, spacing: 12) {
             MXStudioHomeTitle(title: title, onMore: onMore).padding(.horizontal, 18)
             if songs.isEmpty {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 64)
+                Text("暂无新歌，稍后刷新").font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 64)
             } else {
                 let width = max(1, (UIScreen.main.bounds.width - 36 - 20) / 3)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -478,6 +329,7 @@ struct MXStudioHomeChrome: View {
     let onPlayPause: () -> Void
     let onNext: () -> Void
     var body: some View {
+        GlassEffectContainer(spacing: 8) {
         VStack(spacing: 8) {
             if let now {
                 HStack(spacing: 8) {
@@ -503,23 +355,25 @@ struct MXStudioHomeChrome: View {
                     }.buttonStyle(.plain).accessibilityLabel("下一首")
                 }.foregroundStyle(Color.black)
                     .padding(.horizontal, 15).frame(height: 62)
-                    .background { glass(Capsule()) }
+                    .glassEffect(.regular, in: .capsule)
                     .padding(.horizontal, 12)
             }
             HStack {
                 HStack(spacing: 0) {
                     tab("首页", symbol: "house.fill")
+                    tab("歌单", symbol: "music.note")
                     tab("音乐库", symbol: "music.note.list")
-                }.frame(width: UIScreen.main.bounds.width * 0.59, height: 55)
-                    .background { glass(Capsule()) }
-                Spacer()
+                }.frame(maxWidth: .infinity).frame(height: 56)
+                    .glassEffect(.regular, in: .capsule)
+                Spacer(minLength: 12)
                 Button { onTab("搜索") } label: {
                     Image(systemName: "magnifyingglass").font(.system(size: 25, weight: .medium))
-                        .foregroundStyle(Color.black).frame(width: 60, height: 55)
-                        .background { glass(Capsule()) }
+                        .foregroundStyle(selectedTab == "搜索" ? Color.blue : Color.black).frame(width: 56, height: 56)
+                        .glassEffect(.regular, in: .circle)
                 }.buttonStyle(.plain).accessibilityLabel("搜索")
             }.padding(.horizontal, 18)
         }.padding(.bottom, 3)
+        }
     }
     private func tab(_ name: String, symbol: String) -> some View {
         Button { onTab(name) } label: {
@@ -529,11 +383,6 @@ struct MXStudioHomeChrome: View {
             }.foregroundStyle(selectedTab == name ? Color.blue : Color.black)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(selectedTab == name ? .isSelected : [])
-    }
-    private func glass<S: Shape>(_ shape: S) -> some View {
-        shape.fill(.ultraThinMaterial)
-            .overlay(shape.stroke(.white.opacity(0.92), lineWidth: 1.2))
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
     }
 }
 
@@ -1204,7 +1053,6 @@ struct MXLightChrome: View {
 }
 
 struct MXLightSettings: View {
-    @Binding var appearance: String
     let onSources: () -> Void
     let onBackup: () -> Void
     let onRestore: () -> Void
@@ -1275,27 +1123,6 @@ struct MXLightSettings: View {
                             .frame(height: 57)
                             .contentShape(Rectangle())
                         }
-                    }
-
-                    sectionLabel("外观")
-                    card {
-                        HStack(spacing: 12) {
-                            Image(systemName: "paintbrush")
-                                .font(.system(size: 17))
-                                .frame(width: 34, height: 34)
-                                .background(MXLight.cream, in: Circle())
-                            Text("外观主题")
-                                .font(.system(size: 15, weight: .semibold))
-                            Spacer()
-                            Picker("外观主题", selection: $appearance) {
-                                Text("经典版").tag("classic")
-                                Text("浅色版").tag("light")
-                            }
-                            .tint(MXLight.teal)
-                            .labelsHidden()
-                        }
-                        .foregroundStyle(MXLight.ink)
-                        .frame(height: 57)
                     }
 
                     sectionLabel("高级功能")
