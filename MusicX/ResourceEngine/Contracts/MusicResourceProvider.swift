@@ -6,6 +6,7 @@ struct ResolvedMusicResource: Codable, Sendable {
     let providerID: String
     let providerName: String
     var expiresIn: Int? = nil
+    var actualQuality: String? = nil
 }
 
 /// Supplier libraries implement this contract. The resource engine owns ordering,
