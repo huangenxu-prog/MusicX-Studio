@@ -531,12 +531,12 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.20), value: selectedTab)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if selectedTab != .home && selectedTab != .search {
+            if selectedTab != .home && !(selectedTab == .search && searchFieldFocused) {
                 lightChrome
             }
         }
         .overlay(alignment: .bottom) {
-            if selectedTab == .home || (selectedTab == .search && !searchFieldFocused) { lightChrome }
+            if selectedTab == .home { lightChrome }
         }
         .onChange(of: selectedTab) { _, _ in homeChromeCollapsed = false }
     }
@@ -814,15 +814,14 @@ struct ContentView: View {
             }.background(Color.white)
         case .search:
             MXLightSearch(
-                searchText: $searchText, searchFieldFocused: $searchFieldFocused,
-                songs: filteredSongs.map(lightSong),
+                searchText: $searchText, songs: filteredSongs.map(lightSong),
                 qqSongs: (searchResultsBySource[.qq] ?? []).map(lightSong),
                 neteaseSongs: (searchResultsBySource[.netease] ?? []).map(lightSong),
                 qqError: searchErrorsBySource[.qq],
                 neteaseError: searchErrorsBySource[.netease],
                 playlists: lightSearchPlaylistResults.map(lightPlaylist),
                 currentTrackID: currentSong?.id, isPlaying: playerStore.isPlaying,
-                isLoading: isSearching, onScene: openStudioCover,
+                isLoading: isSearching, onScene: openLightScene,
                 onSong: { id, sourceName in
                     playLightSearchResult(id, from: sourceName)
                 },
