@@ -1,35 +1,26 @@
-# MusicXS2 UI Design Freeze — Approved Baseline
+# MusicX Studio 2.0 — 新版设计规范
 
-Status: FROZEN / APPROVED BY PRODUCT OWNER
-Approved build: GitHub Actions #178 (successful)
-Approved UI source commit: 4c164b5403039096a09cc791d883f22c5f739403
-Branch at approval: test/build-486-complete-source
-Date: 2026-11-16
+状态：新版为唯一视觉方向；逐页面确认、实现、真机验收。
+日期：2026-11-29
 
-## Non-negotiable rule
+## 旧版废止
+此前 MusicX / MusicXS2 设计冻结、经典版、暖色浅色版及未获确认的概念稿不再作为视觉依据。历史提交仅用于功能追溯与故障恢复，不得恢复旧布局。新版逐页替换后删除对应旧 UI、皮肤切换及确认无引用的旧素材；不得删除仍被新版使用的功能实现。
 
-Preserve the appearance and interactions of the approved #178 interface. Do not restore older layouts, colors, controls, background treatments, or navigation patterns. Any visible UI deviation requires the product owner's explicit approval *before changing code*. Functional additions should reuse existing visual components and conventions. Code refactoring must be visually neutral unless an exception is approved.
+## 全局已确认
+- Apple Music 式原生界面，最低支持 iOS 26.0；使用原生 Liquid Glass（导航、悬浮播放器及交互控件），封面不添加玻璃外壳。
+- 白色内容背景，蓝色选中态；底部同一套公共组件：首页、歌单、音乐库位于胶囊内，搜索为独立圆形按钮。悬浮迷你播放器保持统一。
+- 新版 App Icon：银灰底、深灰音符，用户已确认；素材上传和构建按约定执行。
+- 排行榜：横向三张矩形卡片，红色热榜、蓝色新歌、紫色飙升；抽象波浪渐变、左侧白色标题与副标题、右下圆形播放按钮。采用用户最后确认的截图，不使用早先正方形榜单方案。
+- 推荐歌单仅使用已确认的十张场景封面：首页与内页共用。清晨醒脑、午后咖啡、夜读时光、海边漫听、山野远行、雨天听歌、深夜助眠、运动健身、工作专注、驾车随听。
+- 音乐分类使用已确认的六张素材：华语流行、经典老歌、轻音乐、纯音乐、摇滚、欧美。
+- 歌曲使用真实封面和元数据，不伪造歌曲、榜单数量或更新频率。
 
-## Approved visual/interaction baseline
+## 首页待确认部分
+最新提议顺序：一键随心听、排行榜、新歌速递、推荐歌单、音乐分类、热门歌手、猜你喜欢。完整滚动设计稿、具体行列及歌手模块尚待用户最终确认，不得将提议冒充已验收方案。
 
-- Home: existing immersive gradient, header, rankings, and card grids; five new songs with real artwork, truncated song titles, duration when known, compact playing waveform by duration, no ellipsis menu or selected-row background highlight.
-- Home recommendation entry cards: Daily Recommendations and My Favorites; preserve current gradients, hierarchy, spacing, icon styles and text.
-- Daily Recommendations: same detail-header design as New Releases; first QQ + first NetEase recommendation collections only, de-duplicated, at most 50 songs; no multi-playlist backfill.
-- My Favorites: same approved detail-page visual language; existing favorites store, with tabs for liked songs and future imported playlists; preserve existing music library favorites and recent-played features.
-- New Releases: illustrated vinyl artwork, text hierarchy, wide Play All, round Shuffle, and song list section.
-- Recommended playlist and music category details: shared cover + title + metadata header, gentle violet atmosphere, wide Play All, round Shuffle; do not replace with the old dual-wide-buttons layout.
-- Track rows elsewhere: real cover first; truncated single-line song title and artist; true duration only (hide missing duration); playing indicator immediately before duration; subtle ellipsis menu for favorite/unfavorite.
-- Playlist collection browse page: approved full-page navigation, violet gradient and wave, three-column cover grid.
-- Mini player and bottom tabs: preserve approved size, location, spacing, glass/dark style and interactions.
-- Maintain existing page transitions, back navigation, music playback, audio source routing, lyrics and caching unless explicitly requested.
-
-## Change control
-
-1. Explicitly enumerate intended file/page changes before implementing.
-2. Make the smallest necessary change; do not “improve” unrelated stable screens.
-3. Reuse approved components rather than creating alternative styling.
-4. For any user-visible UI change, obtain prior approval and compare against this frozen baseline.
-5. Report changed files, commit SHA, build status, and real-device validation separately.
-6. Use commit 4c164b5 / build #178 as the visual rollback reference, not as a command to roll back other future functional changes.
-
-This file documents a product design freeze; it does not technically lock branch writes or enforce GitHub branch protection.
+## 开发边界
+- 只操作 MusicX-Studio 的 test 分支；main 验收前不改，MusicX / MusicXS2 旧仓库禁止修改。
+- 保留服务器、音源、播放、队列、收藏、歌单导入、搜索、缓存及歌词业务逻辑。
+- 每页先确认设计、再提交代码、提供素材和目录、用户上传、构建、真机验收、冻结。
+- 未上传素材不触发 IPA 构建；新页面尚未替换时不得删除仍承担功能的旧视图。
+- 不维护两套旧版/新版皮肤；新版替换完成后清除旧 UI 分支及切换入口。此规范不代表已经完成代码迁移或编译验证。
