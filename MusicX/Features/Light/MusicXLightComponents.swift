@@ -528,6 +528,7 @@ struct MXLightSearch: View {
                             }) {
                                 HStack(spacing: 12) {
                                     MXLightArtwork(url: track.artworkURL, size: 48, variant: i+3, kind: .album)
+                                        .studioZoomCover(radius: 7)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(track.album).font(.system(size: 15, weight: .semibold))
                                             .foregroundStyle(Color.black).lineLimit(1)
@@ -548,6 +549,7 @@ struct MXLightSearch: View {
                             }) {
                                 HStack(spacing: 12) {
                                     MXLightArtwork(url: item.artworkURL, size: 48, variant: i, kind: .playlist)
+                                        .studioZoomCover(radius: 7)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.name).font(.system(size: 15, weight: .semibold))
                                             .foregroundStyle(Color.black).lineLimit(1)
@@ -756,6 +758,7 @@ struct MXLightLibrary: View {
                                                            size: proxy.size.width, variant: index, kind: .playlist)
                                         }
                                         .aspectRatio(1, contentMode: .fit)
+                                        .studioZoomCover(radius: 8)
                                         Text(item.name)
                                             .font(.system(size: 14, weight: .semibold))
                                             .foregroundStyle(Color.black).lineLimit(2)

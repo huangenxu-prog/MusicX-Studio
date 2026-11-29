@@ -277,12 +277,25 @@ struct ContentView: View {
     @State private var isLoadingHomeSongs = false
     @State private var globalCatalogRefreshTask: Task<Void, Never>?
     @State private var homeLoadError: String?
-    @State private var discoveryRoute: MusicDiscoveryRoute?
-    @State private var lightRouteHistory: [MusicDiscoveryRoute] = []
-    @State private var studioZoom: MXStudioZoomContext?
-    @State private var studioZoomViewport: CGRect = .zero
+    @State private var studioNavigationPath: [MXStudioNavigationEntry] = []
+    @State private var pendingStudioSource: UUID?
+    @Namespace private var studioNavigationNamespace
     @Environment(\.accessibilityReduceMotion) private var studioReduceMotion
-    @State private var isDiscoveryPopping = false
+
+    // Preserve existing route assignments while using one native path as the
+    // sole source of truth, including gesture-driven pops.
+    private var discoveryRoute: MusicDiscoveryRoute? {
+        get { studioNavigationPath.last?.route }
+        nonmutating set {
+            guard let newValue else {
+                studioNavigationPath.removeAll()
+                return
+            }
+            let entry = MXStudioNavigationEntry(route: newValue, sourceID: pendingStudioSource)
+            if studioNavigationPath.isEmpty { studioNavigationPath.append(entry) }
+            else { studioNavigationPath[studioNavigationPath.count - 1] = entry }
+        }
+    }
     @State private var isSettingsAlertPresented = false
     @State private var isLXSourceTestPresented = false
     @State private var isSourceAccessPromptPresented = false
@@ -402,7 +415,6 @@ struct ContentView: View {
     private var lifecycleView: some View {
         backupPresentedView
             .onChange(of: discoveryRoute?.id) { oldValue, newValue in
-                if oldValue == nil && newValue != nil { isDiscoveryPopping = false }
                 if immersiveArtistRouteID != newValue { immersiveArtistRouteID = nil }
             }
             .onAppear {
@@ -481,22 +493,11 @@ struct ContentView: View {
 
     private var presentationView: some View {
         playbackView
-            .onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .global)
-            } action: { frame in
-                studioZoomViewport = frame
-            }
-            .environment(\.mxStudioZoomAction, openStudioZoom)
-            // Keep each transition scoped to its own overlay. Applying multiple
-            // animations to the entire playback tree also animates unrelated
-            // player-progress, artwork and list updates during navigation.
+            // The native stack owns detail transitions. Keep the player and
+            // collection overlays outside it so they remain independent.
             .overlay {
                 allCollectionsOverlay
                     .animation(.easeInOut(duration: 0.28), value: showAllCollections)
-            }
-            .overlay {
-                discoveryOverlay
-                    .animation(studioNavigationAnimation, value: discoveryRoute?.id)
             }
             .overlay {
                 playerOverlay
@@ -505,7 +506,15 @@ struct ContentView: View {
     }
 
     private var playbackView: some View {
-        appContent
+        NavigationStack(path: $studioNavigationPath) {
+            appContent
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: MXStudioNavigationEntry.self) { entry in
+                    nativeStudioDestination(entry)
+                }
+        }
+        .environment(\.mxStudioZoomNamespace, studioNavigationNamespace)
+        .environment(\.mxStudioZoomAction, openStudioZoom)
             .preferredColorScheme(isPlayerPresented || studioImmersiveActive || appearanceMode != "light" ? .dark : .light)
             .confirmationDialog("播放设置", isPresented: $isSettingsAlertPresented, titleVisibility: .visible) {
                 Button("标准音质 · 128 kbps") { playbackQualityRaw = MusicQuality.standard.rawValue }
@@ -566,8 +575,18 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var discoveryOverlay: some View {
-        if let route = discoveryRoute {
+    private func nativeStudioDestination(_ entry: MXStudioNavigationEntry) -> some View {
+        if let sourceID = entry.sourceID, !studioReduceMotion {
+            studioDetailPage(entry.route)
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationTransition(.zoom(sourceID: sourceID, in: studioNavigationNamespace))
+        } else {
+            studioDetailPage(entry.route)
+                .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private func studioDetailPage(_ route: MusicDiscoveryRoute) -> some View {
             Group {
                 if appearanceMode == "light" {
                     MXReferenceDetail(
@@ -606,14 +625,12 @@ struct ContentView: View {
                 featuredAlbums: [],
                 selectedMainTab: selectedTab.rawValue,
                 onSelectMainTab: { title in
-                    isDiscoveryPopping = true
                     withAnimation(.easeInOut(duration: 0.28)) {
                         selectedTab = MainTab.allCases.first(where: { $0.rawValue == title }) ?? .home
                         discoveryRoute = nil
                     }
                 },
                 onClose: { _ in
-                    isDiscoveryPopping = true
                     withAnimation(.easeInOut(duration: 0.28)) { discoveryRoute = nil }
                 },
                 onPlay: { playDiscoverySong($0) },
@@ -636,23 +653,18 @@ struct ContentView: View {
                 currentTime: playerStore.currentTime,
                 duration: playerStore.duration,
                 onOpenPlaylist: { playlistID in
-                    isDiscoveryPopping = false
                     withAnimation(.easeInOut(duration: 0.28)) { discoveryRoute = .playlistByID(playlistID) }
                 },
                 onOpenPlaylistKeyword: { keyword in
-                    isDiscoveryPopping = false
                     withAnimation(.easeInOut(duration: 0.28)) { discoveryRoute = .playlist(keyword) }
                 },
                 onOpenFeaturedPick: {
-                    isDiscoveryPopping = false
                     withAnimation(.easeInOut(duration: 0.28)) { discoveryRoute = .featuredPick }
                 },
                 onOpenAlbum: { title, artist in
-                    isDiscoveryPopping = false
                     withAnimation(.easeInOut(duration: 0.28)) { discoveryRoute = .album(title: title, artist: artist) }
                 },
                 onSelectChart: { chart in
-                    isDiscoveryPopping = false
                     withAnimation(.easeInOut(duration: 0.28)) { discoveryRoute = .chart(chart) }
                 }
             )
@@ -661,12 +673,6 @@ struct ContentView: View {
             .id(route.id)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(appearanceMode == "light" ? MXLight.background : MusicXTheme.background)
-            // Navigation direction is fixed: push enters from the right,
-            // pop exits to the right. A transient back-navigation flag must
-            // not reverse a newly inserted page during the same animation.
-            .transition(studioDetailTransition(route))
-            .zIndex(30)
-        }
     }
 
     @ViewBuilder
@@ -685,64 +691,20 @@ struct ContentView: View {
     }
 
 
-    private var studioNavigationAnimation: Animation? {
-        if studioReduceMotion { return nil }
-        return studioZoom != nil ? .smooth(duration: 0.42) : .easeInOut(duration: 0.28)
-    }
-
-    private func studioDetailTransition(_ route: MusicDiscoveryRoute) -> AnyTransition {
-        if studioReduceMotion { return .identity }
-        if appearanceMode == "light", lightRouteHistory.isEmpty,
-           let zoom = studioZoom, zoom.routeID == route.id {
-            return .studioCoverZoom(zoom)
-        }
-        return .asymmetric(
-            insertion: .move(edge: appearanceMode == "light" && isDiscoveryPopping ? .leading : .trailing),
-            removal: .move(edge: appearanceMode == "light" && !isDiscoveryPopping ? .leading : .trailing)
-        )
-    }
-
-    private func openStudioZoom(_ source: CGRect, _ action: () -> Void) {
-        guard discoveryRoute == nil, appearanceMode == "light", !studioReduceMotion else {
-            action()
-            return
-        }
-        let viewport = studioZoomViewport
-        let visible = source.intersection(viewport)
-        withAnimation(.smooth(duration: 0.42)) {
-            action()
-            if let route = discoveryRoute, !visible.isNull, !visible.isEmpty,
-               visible.width > 12, visible.height > 12,
-               viewport.width > 100, viewport.height > 100 {
-                studioZoom = MXStudioZoomContext(routeID: route.id, source: visible, viewport: viewport)
-            } else {
-                studioZoom = nil
-            }
-        }
+    private func openStudioZoom(_ sourceID: UUID, _ action: () -> Void) {
+        guard appearanceMode == "light", !studioReduceMotion else { action(); return }
+        pendingStudioSource = sourceID
+        defer { pendingStudioSource = nil }
+        action()
     }
 
     private func pushLightRoute(_ next: MusicDiscoveryRoute) {
-        isDiscoveryPopping = false
-        if let current = discoveryRoute { lightRouteHistory.append(current) }
-        withAnimation(.easeInOut(duration: 0.28)) {
-            discoveryRoute = next
-        }
+        studioNavigationPath.append(MXStudioNavigationEntry(route: next, sourceID: pendingStudioSource))
     }
 
     private func popLightRoute() {
-        isDiscoveryPopping = true
-        let closingZoomID = studioZoom?.routeID
-        withAnimation(studioNavigationAnimation, completionCriteria: .removed) {
-            if let previous = lightRouteHistory.popLast() {
-                discoveryRoute = previous
-            } else {
-                discoveryRoute = nil
-            }
-        } completion: {
-            if discoveryRoute == nil, studioZoom?.routeID == closingZoomID {
-                studioZoom = nil
-            }
-        }
+        guard !studioNavigationPath.isEmpty else { return }
+        studioNavigationPath.removeLast()
     }
 
     // Warm-light views are fed by the SAME store and song queue as classic mode.
@@ -941,9 +903,6 @@ struct ContentView: View {
             onTab: { name in
                 guard let tab = MainTab(rawValue: name) else { return }
                 if fromDetail {
-                    lightRouteHistory.removeAll()
-                    isDiscoveryPopping = true
-                    studioZoom = nil
                     discoveryRoute = nil
                 }
                 selectedTab = tab

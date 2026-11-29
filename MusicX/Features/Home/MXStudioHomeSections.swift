@@ -69,6 +69,7 @@ struct MXStudioCoverGrid: View {
                             }
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                         }.aspectRatio(1.55, contentMode: .fit)
+                            .studioZoomCover(radius: 12)
                     }.buttonStyle(.plain).accessibilityLabel(cover.title)
                 }
             }
@@ -170,6 +171,7 @@ struct MXStudioEditorialTile<Cover: View>: View {
                 .frame(width: width, height: width)
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .studioZoomCover(radius: 7)
                 .padding(.bottom, 3)
             Text(title).font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.black).lineLimit(1)

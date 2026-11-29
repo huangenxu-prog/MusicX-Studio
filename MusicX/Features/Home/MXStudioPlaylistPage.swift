@@ -204,6 +204,7 @@ struct MXStudioPlaylistPage: View {
                                 .frame(height: proxy.size.height * 0.30)
                         }
                 }.aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .studioZoomCover(radius: 16)
                 VStack(alignment: .leading, spacing: 7) {
                     Text("MusicX Studio 精选")
                         .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.68))
@@ -234,6 +235,7 @@ struct MXStudioPlaylistPage: View {
                         .frame(width: proxy.size.width, height: proxy.size.height).clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }.aspectRatio(1, contentMode: .fit)
+                    .studioZoomCover(radius: 8)
                 Text(entry.title).font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.black).lineLimit(2, reservesSpace: true)
                     .padding(.top, 2)

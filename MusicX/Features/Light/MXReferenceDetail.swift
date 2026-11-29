@@ -146,15 +146,6 @@ struct MXReferenceDetail: View {
             guard !Task.isCancelled else { return }
             relatedArtistPlaylists = found.filter { $0.name.localizedCaseInsensitiveContains(contentTitle) }
         }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24, coordinateSpace: .global)
-                .onEnded { gesture in
-                    let dx = gesture.translation.width, dy = gesture.translation.height
-                    guard gesture.startLocation.x <= 36,
-                          dx > 85, dx > abs(dy) * 1.35 else { return }
-                    onBack()
-                }
-        )
     }
 
     private var standardPage: some View {
@@ -655,11 +646,12 @@ struct MXReferenceDetail: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(artistAlbums) { album in
-                            Button { onOpen(.album(title: album.title, artist: album.artist)) } label: {
+                            MXStudioZoomButton(coverAspect: 1, action: { onOpen(.album(title: album.title, artist: album.artist)) }) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     MXStudioRemoteCover(url: album.artwork, kind: .album)
                                         .frame(width: 146, height: 146).clipped()
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .studioZoomCover(radius: 8)
                                     Text(album.title).font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(foreground).lineLimit(1)
                                     Text("专辑").font(.system(size: 12)).foregroundStyle(secondary)
@@ -674,11 +666,12 @@ struct MXReferenceDetail: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(relatedArtistPlaylists) { playlist in
-                            Button { onOpen(.playlistByID(playlist)) } label: {
+                            MXStudioZoomButton(coverAspect: 1, action: { onOpen(.playlistByID(playlist)) }) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     MXStudioRemoteCover(url: playlist.artworkURL, kind: .playlist)
                                         .frame(width: 146, height: 146).clipped()
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .studioZoomCover(radius: 8)
                                     Text(playlist.name).font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(foreground).lineLimit(2)
                                     MXStudioSourceMark(source: playlist.source, tint: secondary)
@@ -866,13 +859,14 @@ struct MXReferenceDetail: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
                             GridItem(.flexible(), spacing: 14)], spacing: 18) {
             ForEach(Array(playlists.enumerated()), id: \.element.id) { index, playlist in
-                Button { onOpen(.playlistByID(playlist)) } label: {
+                MXStudioZoomButton(coverAspect: 1, action: { onOpen(.playlistByID(playlist)) }) {
                     VStack(alignment: .leading, spacing: 7) {
                         GeometryReader { proxy in
                             MXLightArtwork(url: playlist.artworkURL,
                                            size: proxy.size.width, variant: index, kind: .playlist)
                         }
                         .aspectRatio(1, contentMode: .fit)
+                        .studioZoomCover(radius: 8)
                         Text(playlist.name)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(MXLight.ink)
