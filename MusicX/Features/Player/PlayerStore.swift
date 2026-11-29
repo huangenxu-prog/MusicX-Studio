@@ -189,7 +189,7 @@ final class PlayerStore: ObservableObject {
                 self.isPlaying = false
                 self.currentTime = self.duration
                 self.updateNowPlayingInfo()
-                NotificationCenter.default.post(name: .musicXPlaybackDidFinish, object: nil)
+                NotificationCenter.default.post(name: .musicXPlaybackDidFinish, object: item)
             }
         }
 
@@ -393,6 +393,9 @@ final class PlayerStore: ObservableObject {
         guard player.currentItem != nil else {
             errorMessage = "当前歌曲暂不可播放"
             return
+        }
+        if duration > 0 && currentTime >= duration {
+            if replayCurrentTrack() { return }
         }
         do {
             try AVAudioSession.sharedInstance().setActive(true)
