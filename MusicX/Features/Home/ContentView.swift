@@ -2952,7 +2952,7 @@ struct ContentView: View {
                     detail: "playback_id=\(retryDiagnosticID); error=\(error.localizedDescription)"
                 )
                 searchError = "重新获取播放地址失败：\(error.localizedDescription)"
-                playerStore.stop(error: error.localizedDescription)
+                playerStore.stop()
             }
         }
     }
@@ -3256,7 +3256,7 @@ struct ContentView: View {
                     )
                     isResolvingSong = false
                     searchError = error.localizedDescription
-                    playerStore.stop(error: error.localizedDescription)
+                    playerStore.stop()
                 }
             }
         } else {

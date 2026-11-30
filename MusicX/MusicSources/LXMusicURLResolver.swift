@@ -10,8 +10,7 @@ actor StudioPlaybackAddresses {
     }
     private struct Flight {
         let id: UUID
-        let task: Task<Void, Never>
-        var waiters: [UUID: CheckedContinuation<URL, Error>]
+        let task: Task<ResolvedMusicResource, Error>
     }
     private var leases: [String: Lease] = [:]
     private var flights: [String: Flight] = [:]
@@ -19,74 +18,34 @@ actor StudioPlaybackAddresses {
         let host = UserDefaults.standard.string(forKey: "studioServer") ?? StudioServer.defaultAddress
         return [host,song.source.rawValue,song.sourceID,quality.rawValue].joined(separator: "|")
     }
-
     func address(song: MusicSong, quality: MusicQuality, fresh: Bool, session: URLSession) async throws -> URL {
-        try Task.checkCancellation()
         let key = key(song, quality)
         leases = leases.filter { $0.value.usableUntil > Date() }
         if fresh {
             leases[key] = nil
-            if let old = flights.removeValue(forKey: key) {
-                old.task.cancel()
-                for waiter in old.waiters.values { waiter.resume(throwing: CancellationError()) }
-            }
-        } else if let lease = leases[key] { return lease.url }
-
-        let waiterID = UUID()
-        let url: URL = try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                if Task.isCancelled {
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                if var flight = flights[key] {
-                    flight.waiters[waiterID] = continuation
-                    flights[key] = flight
-                    return
-                }
-                let id = UUID()
-                let task = Task {
-                    do {
-                        let resource = try await MusicResourceEngine(session: session).resolveResource(song: song, quality: quality)
-                        complete(key: key, id: id, result: .success(resource))
-                    } catch {
-                        complete(key: key, id: id, result: .failure(error))
-                    }
-                }
-                flights[key] = Flight(id: id, task: task, waiters: [waiterID: continuation])
-            }
-        } onCancel: {
-            Task { await self.cancelWaiter(key: key, waiterID: waiterID) }
-        }
-        try Task.checkCancellation()
-        return url
-    }
-
-    private func cancelWaiter(key: String, waiterID: UUID) {
-        guard var flight = flights[key], let waiter = flight.waiters.removeValue(forKey: waiterID) else { return }
-        if flight.waiters.isEmpty {
+            flights[key]?.task.cancel()
             flights[key] = nil
-            flight.task.cancel()
-        } else {
-            flights[key] = flight
+        } else if let lease = leases[key] { return lease.url }
+        if let flight = flights[key] {
+            let value = try await flight.task.value
+            try Task.checkCancellation()
+            return value.url
         }
-        waiter.resume(throwing: CancellationError())
-    }
-
-    private func complete(key: String, id: UUID, result: Result<ResolvedMusicResource, Error>) {
-        guard let flight = flights[key], flight.id == id else { return }
-        flights[key] = nil
-        switch result {
-        case .success(let resource):
-            let seconds = resource.expiresIn ?? 0
-            let lifetime = seconds > 0 ? max(0, seconds - 5) : 15
-            if lifetime > 0 { leases[key] = Lease(url: resource.url, usableUntil: Date().addingTimeInterval(Double(lifetime))) }
-            for waiter in flight.waiters.values { waiter.resume(returning: resource.url) }
-        case .failure(let error):
-            for waiter in flight.waiters.values { waiter.resume(throwing: error) }
+        let id = UUID()
+        let task = Task {
+            try await MusicResourceEngine(session: session).resolveResource(song: song, quality: quality)
         }
+        flights[key] = Flight(id: id, task: task)
+        defer { if flights[key]?.id == id { flights[key] = nil } }
+        let resource = try await task.value
+        guard flights[key]?.id == id else { throw CancellationError() }
+        // Unknown expiry is a short speculative lease, never a claimed CDN TTL.
+        let seconds = resource.expiresIn ?? 0
+        let lifetime = seconds > 0 ? max(0, seconds - 5) : 15
+        if lifetime > 0 { leases[key] = Lease(url: resource.url, usableUntil: Date().addingTimeInterval(Double(lifetime))) }
+        try Task.checkCancellation()
+        return resource.url
     }
-
     func invalidate(song: MusicSong, quality: MusicQuality) {
         leases[key(song,quality)] = nil
     }

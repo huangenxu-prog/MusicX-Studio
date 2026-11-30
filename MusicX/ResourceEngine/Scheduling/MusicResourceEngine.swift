@@ -51,7 +51,7 @@ private struct StudioNativeAudioProvider: MusicResourceProvider {
             }
         }
         guard let url = target.url else { return nil }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 22)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
         try Task.checkCancellation()
@@ -104,23 +104,6 @@ struct MusicResourceEngine {
         song: MusicSong,
         quality: MusicQuality
     ) async throws -> ResolvedMusicResource {
-        // Bound the complete operation, including every permitted quality tier.
-        // URLRequest's timeout alone is not a total resolution deadline.
-        try await withThrowingTaskGroup(of: ResolvedMusicResource.self) { group in
-            group.addTask {
-                try await self.resolveWithinBudget(song: song, quality: quality)
-            }
-            group.addTask {
-                try await Task.sleep(for: .seconds(20))
-                throw URLError(.timedOut)
-            }
-            defer { group.cancelAll() }
-            guard let result = try await group.next() else { throw CancellationError() }
-            return result
-        }
-    }
-
-    private func resolveWithinBudget(song: MusicSong, quality: MusicQuality) async throws -> ResolvedMusicResource {
         // No local playback fallback. Retry uses the same Studio server.
         let provider = StudioNativeAudioProvider(session: session)
         let started = Date()
