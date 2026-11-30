@@ -40,7 +40,7 @@ python3 - "$api" "$work" <<'PY'
 import base64,hashlib,json,pathlib,sys,urllib.request
 api,work=map(pathlib.Path,sys.argv[1:])
 files={
-"catalog.py":("90aa76db9b3d1db385f616bb90733dad254a4057",{"1cd58e6628613903efd888135642c01c79abb0c1","2ebed4169d12f4e7eac6cab3e759ed5f10ddafc9"}),
+"catalog.py":("90aa76db9b3d1db385f616bb90733dad254a4057",{"7566ec90ec6e822b534819d36710578a9abc1af5","1cd58e6628613903efd888135642c01c79abb0c1","2ebed4169d12f4e7eac6cab3e759ed5f10ddafc9"}),
 "providers.py":("b1dffc05c070b9300ea6f37507e35a660f142eda",{"58b122f284bf280de219adac9c9517121399bdf5"}),
 "worker.py":("c0a3b3c089b10a9f8c0f2a8360ec9b7cf7f51aef",{"93244f4b711a61275ccad33450e29c1ec9e90dbc"}),
 "home_topics.py":("746cc4da41f180ced0e66f102ae1861cbbb382d8",{None,"78d1fd43a3ac8a57896938f882bb0b763ea90040"}),
