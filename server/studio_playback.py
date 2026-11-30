@@ -1,9 +1,39 @@
 """Direct URL API adapter to the existing isolated LX worker."""
 import os
+import logging
+import ipaddress
+from urllib.parse import urlsplit
+
+_LOG=logging.getLogger("uvicorn.error")
 from .engine_contract import Result, Status, valid_result
 from .lx_ipc import resolve_local
 
 QUALITIES=("128k","320k","flac","flac24bit")
+
+def rejection_reasons(result):
+    """Report only fixed diagnostic labels, never upstream addresses or tokens."""
+    reasons=[]
+    raw=result.url
+    if not isinstance(raw,str):
+        reasons.append("url_type")
+    else:
+        if len(raw)>4096:reasons.append("url_length")
+        if any(ch.isspace() for ch in raw):reasons.append("url_whitespace")
+        try:
+            u=urlsplit(raw)
+            host=u.hostname or ""
+            try:ipaddress.ip_address(host)
+            except ValueError:pass
+            else:reasons.append("ip_host")
+            if not host or "." not in host or host.endswith((".local",".localhost",".internal",".test")):reasons.append("host_format")
+            if u.scheme not in ("http","https"):reasons.append("scheme")
+            if u.username or u.password:reasons.append("userinfo")
+            if u.port not in (None,80 if u.scheme=="http" else 443):reasons.append("port")
+            if u.fragment:reasons.append("fragment")
+        except ValueError:reasons.append("url_parse")
+    if result.quality not in QUALITIES:reasons.append("quality")
+    if not isinstance(result.expires_in,(int,float)) or not 0<=result.expires_in<=300:reasons.append("expiry")
+    return ",".join(reasons) or "unknown"
 
 def resolve_configured_track(platform,original,quality,item=None):
     if platform not in ("tx","kw","kg") or quality not in QUALITIES or os.environ.get("STUDIO_LX_PLAYBACK")!="1":
@@ -18,7 +48,17 @@ def resolve_configured_track(platform,original,quality,item=None):
     reply=resolve_local(original,metadata,path=path,platform=platform,quality=quality)
     if not reply:return Result(Status.NO_MATCH)
     result=Result(Status.OK,reply.get("url"),reply.get("quality"),reply.get("expires_in",0))
-    return result if valid_result(result) else Result(Status.ERROR)
+    try:
+        accepted=valid_result(result)
+    except (TypeError,ValueError):
+        _LOG.warning("PLAYBACK_REJECT platform=%s requested=%s reason=%s validator_exception=1",
+                     platform,quality,rejection_reasons(result))
+        raise
+    if not accepted:
+        _LOG.warning("PLAYBACK_REJECT platform=%s requested=%s reason=%s actual_quality=%s",
+                     platform,quality,rejection_reasons(result),
+                     result.quality if result.quality in QUALITIES else "unsupported")
+    return result if accepted else Result(Status.ERROR)
 
 
 def lookup_track(platform, original, title="", artist=""):
