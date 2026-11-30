@@ -15,7 +15,9 @@ FEEDS += [("wy", k) for k in ["artists", "playlists", "categories", *SCENES]]
 FEEDS += [("kw", k) for k in ["playlists", "categories", *SCENES]]
 FEEDS += [("tx", "playlists"), ("kg", "artists"), ("kg","categories")]
 FEEDS += [(p, "daily") for p in ("wy", "tx", "kw")]
-FEEDS += [(p,feed) for _,feed,_,_,platforms in HOME_TOPICS.values() if feed.startswith("home_") for p in platforms]
+# The combined album feed executes once; QQ is an internal fallback, not a parallel fetch.
+FEEDS += [(p,feed) for _,feed,_,_,platforms in HOME_TOPICS.values() if feed.startswith("home_") for p in platforms
+          if feed!="home_hot_albums" or p=="wy"]
 KW_LIST = "https://wapi.kuwo.cn/api/pc/classify/playlist/"
 KG = "https://mobileservice.kugou.com/api/v3/"
 KW_SCENES = {"drive": "376", "commute": "2202", "scene": "354", "study":"1876", "exercise":"366"}

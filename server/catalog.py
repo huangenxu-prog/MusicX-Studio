@@ -174,7 +174,8 @@ def compose(db,c):
     for rid in ids:
         if rid in omitted:
             continue
-        obj=materialize(db,rid,([candidates[rid]] if rid in candidates else [])+c["platforms"])
+        platforms=c["platforms"] if c["type"]=="home_hot_albums" else ([candidates[rid]] if rid in candidates else [])+c["platforms"]
+        obj=materialize(db,rid,platforms)
         if obj:
             if c["type"]=="artists":
                 name=norm(obj.get("title"))

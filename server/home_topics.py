@@ -3,7 +3,7 @@
 TOPICS = {
     "home_recommended": ("推荐歌单", "playlists", "playlist", 12, ("wy","tx","kw")),
     "home_classic": ("经典怀旧", "home_classic", "song", 24, ("wy","tx")),
-    "home_hot_albums": ("热门专辑", "home_hot_albums", "album", 12, ("wy",)),
+    "home_hot_albums": ("热门专辑", "home_hot_albums", "album", 12, ("wy","tx")),
     "home_cantonese": ("粤语经典", "home_cantonese", "song", 24, ("wy","tx")),
     "home_live": ("Live现场", "home_live", "song", 24, ("wy","tx")),
     "home_folk": ("民谣精选", "home_folk", "song", 24, ("wy","tx")),
@@ -69,26 +69,67 @@ def unique(rows):
         seen.add(key);out.append(row)
     return out
 
+def netease_album(rid):
+    from . import providers as p
+    data=p.request(p.WY+"album/"+rid)
+    album=data["album"]
+    rows=data.get("songs") or album.get("songs") or []
+    expected=int(album.get("size") or 0)
+    if not rows or not expected or len(rows)!=expected or len(rows)>500:raise ValueError("incomplete album")
+    tracks=[p.wy_song(row) for row in rows]
+    artist=p.names(album.get("artists") or []) or p.clean((album.get("artist") or {}).get("name"))
+    if not artist or any(str(row.get("albumID"))!=rid for row in tracks):raise ValueError("album identity mismatch")
+    return p.entity("wy","album",rid,album["name"],artist,album.get("picUrl"),tracks=tracks,homeFullAlbum=True)
+
+def qq_album(rid):
+    from . import providers as p
+    root=p.request("https://c.y.qq.com/v8/fcg-bin/fcg_v8_album_info_cp.fcg",albummid=rid,format="json",platform="yqq")
+    data=root["data"]
+    if root.get("code",0)!=0 or str(data.get("mid") or data.get("albummid") or "")!=rid:
+        raise ValueError("QQ album identity mismatch")
+    rows=data["list"]
+    expected=int(data.get("total_song_num") or data.get("songnum") or data.get("total") or 0)
+    if not expected or len(rows)!=expected or len(rows)>500:raise ValueError("incomplete QQ album")
+    title=p.clean(data.get("name") or data.get("albumname"))
+    artist=p.clean(data.get("singername")) or p.names(data.get("singer") or [])
+    if not title or not artist:raise ValueError("missing QQ album metadata")
+    cover=f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{rid}.jpg"
+    tracks=[]
+    for entry in rows:
+        row=entry.get("musicData") or entry.get("songInfo") or entry
+        album=row.get("album") or {}
+        if str(row.get("albummid") or album.get("mid") or "")!=rid:raise ValueError("QQ track album mismatch")
+        tracks.append(p.entity("tx","song",row.get("songmid") or row.get("mid"),
+            row.get("songname") or row.get("title") or row.get("name"),p.names(row.get("singer") or []),
+            cover,album=title,albumID=rid,duration=row.get("interval"),**p.song_metadata("tx",row)))
+    return p.entity("tx","album",rid,title,artist,cover,tracks=tracks,homeFullAlbum=True)
+
 def albums():
-    """Chart-derived album recommendations with full, source-exact NetEase membership."""
+    """Single ordered collection: NetEase first, QQ only for a shortfall."""
+    import re
     from . import providers as p, catalog as c
-    chart=p.board("wy","hot")[0]["tracks"]
-    ids=list(dict.fromkeys(str(s.get("albumID") or "") for s in chart))
-    output=[]
-    for rid in [x for x in ids if x.isdecimal() and int(x)>0][:18]:
+    output=[];seen=set()
+    for platform,loader in (("wy",netease_album),("tx",qq_album)):
+        if len(output)>=12:break
         try:
-            data=p.request(p.WY+"album/"+rid)
-            album=data["album"]
-            rows=data.get("songs") or album.get("songs") or []
-            expected=int(album.get("size") or 0)
-            if not rows or not expected or len(rows)!=expected or len(rows)>500:continue
-            tracks=[p.wy_song(row) for row in rows]
-            if any(str(row.get("albumID"))!=rid for row in tracks):continue
-            artist=p.names(album.get("artists") or []) or p.clean((album.get("artist") or {}).get("name"))
-            if not artist:continue
-            output.append(p.entity("wy","album",rid,album["name"],artist,album.get("picUrl"),tracks=tracks,homeFullAlbum=True))
-            if len(output)>=12:break
-        except (OSError,ValueError,KeyError,TypeError,AttributeError):continue
+            chart=p.board(platform,"hot")[0]["tracks"]
+        except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError) as exc:
+            print("HOME_ALBUM_CHART_FAILED",platform,type(exc).__name__,flush=True)
+            continue
+        ids=list(dict.fromkeys(str(s.get("albumID") or "") for s in chart))
+        candidates=[x for x in ids if (x.isdecimal() and int(x)>0 if platform=="wy" else re.fullmatch(r"[A-Za-z0-9]{5,64}",x))]
+        checked=0;accepted=0
+        for rid in candidates[:60]:
+            checked+=1
+            try:
+                item=loader(rid)
+                key=(c.norm(item["title"]),c.norm(item["artist"]))
+                tracks=item.get("tracks") or []
+                if key in seen or not tracks or len({s["sourceID"] for s in tracks})!=len(tracks):continue
+                seen.add(key);output.append(item);accepted+=1
+                if len(output)>=12:break
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):continue
+        print("HOME_ALBUM_SOURCE",platform,"checked",checked,"accepted",accepted,"total",len(output),flush=True)
     if not output:raise ValueError("no complete chart albums")
     return output
 
