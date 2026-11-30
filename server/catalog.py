@@ -97,6 +97,12 @@ def record(db, item):
     if not rid:
         rid = hashlib.sha256(dump([p,k,original]).encode()).hexdigest()[:32]
         db.execute("INSERT OR IGNORE INTO resource VALUES(?,?,?)", (rid,k,signature))
+    # An ordinary hot-chart album is only a partial excerpt. Never overwrite
+    # verified complete album membership when the old catalogue refreshes.
+    if k == "album" and not item.get("homeFullAlbum"):
+        previous=db.execute("SELECT payload FROM variant WHERE platform=? AND kind=? AND original=?",(p,k,original)).fetchone()
+        if previous and json.loads(previous[0]).get("homeFullAlbum"):
+            return rid
     db.execute("INSERT OR REPLACE INTO variant VALUES(?,?,?,?,?)",(p,k,original,rid,dump(item)))
     return rid
 

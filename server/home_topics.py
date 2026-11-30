@@ -86,7 +86,7 @@ def albums():
             if any(str(row.get("albumID"))!=rid for row in tracks):continue
             artist=p.names(album.get("artists") or []) or p.clean((album.get("artist") or {}).get("name"))
             if not artist:continue
-            output.append(p.entity("wy","album",rid,album["name"],artist,album.get("picUrl"),tracks=tracks))
+            output.append(p.entity("wy","album",rid,album["name"],artist,album.get("picUrl"),tracks=tracks,homeFullAlbum=True))
             if len(output)>=12:break
         except (OSError,ValueError,KeyError,TypeError,AttributeError):continue
     if not output:raise ValueError("no complete chart albums")
