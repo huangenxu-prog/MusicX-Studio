@@ -1,6 +1,14 @@
 """Playback IPC and catalog metadata formatting; no runtime or database access."""
 import json
 import socket
+import logging
+from threading import BoundedSemaphore
+from time import monotonic
+
+# Keep waiting playback requests below the shared API thread-pool budget.
+_SLOTS = BoundedSemaphore(8)
+_TIMEOUT = 15.0
+_LOG = logging.getLogger("uvicorn.error")
 
 def track_info(track_id,item):
     from .lx_catalog_metadata import to_anylisten, to_lx
@@ -11,21 +19,49 @@ def track_info(track_id,item):
     return info
 
 def resolve_local(song_id, info=None, path="/run/musicxstudio-lx/resolve.sock", *, platform="wy", quality="128k"):
+    """A null reply means no match; transport failure is a transient 503 at the API."""
+    started=monotonic()
+    status="error"
+    acquired=_SLOTS.acquire(blocking=False)
     try:
-        payload={"track_id":song_id}
-        payload.update(platform=platform,quality=quality)
+        if not acquired:
+            status="busy"
+            raise TimeoutError("playback resolver busy")
+        deadline=started+_TIMEOUT
+        def remaining(sock):
+            seconds=deadline-monotonic()
+            if seconds<=0:raise TimeoutError("playback IPC deadline")
+            sock.settimeout(seconds)
+        payload={"track_id":song_id,"platform":platform,"quality":quality}
         if info is not None:
-            # Existing catalog-to-Any Listen adapter. The official extension
-            # owns conversion from this structure to its LX script parameters.
             from .lx_catalog_metadata import to_anylisten
             payload["music_info"]=to_anylisten(platform,song_id,info)
         raw=json.dumps(payload,ensure_ascii=False).encode()+b"\n"
-        if len(raw)>8192:return None
+        if len(raw)>8192:raise ValueError("playback request too large")
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
-            s.settimeout(19)
+            remaining(s)
             s.connect(path)
+            remaining(s)
             s.sendall(raw)
-            with s.makefile("rb") as f:
-                result=json.loads(f.readline(8193))
-            return result if isinstance(result,dict) and result.get("track_id")==song_id and result.get("resolved_source")==platform else None
-    except (OSError,ValueError,TypeError):return None
+            reply=bytearray()
+            while b"\n" not in reply:
+                remaining(s)
+                block=s.recv(min(4096,8193-len(reply)))
+                if not block:raise ConnectionError("playback IPC closed before reply")
+                reply.extend(block)
+                if len(reply)>8192:raise ValueError("playback reply too large")
+            result=json.loads(reply.split(b"\n",1)[0])
+        if result is None:
+            status="no_match"
+            return None
+        if not isinstance(result,dict) or result.get("track_id")!=song_id or result.get("resolved_source")!=platform:
+            raise ValueError("playback reply identity mismatch")
+        status="ok"
+        return result
+    except TimeoutError:
+        if status!="busy":status="timeout"
+        raise
+    finally:
+        if acquired:_SLOTS.release()
+        _LOG.info("PLAYBACK_IPC platform=%s quality=%s status=%s elapsed_ms=%d",
+                  platform,quality,status,round((monotonic()-started)*1000))

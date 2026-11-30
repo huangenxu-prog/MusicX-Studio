@@ -49,7 +49,12 @@ def admin(req:Request, cred:HTTPBasicCredentials=Depends(basic)):
 
 @app.middleware("http")
 async def headers(req,call):
+    from time import monotonic
+    started=monotonic()
     res=await call(req)
+    if req.url.path.startswith("/api/v1/playback/"):
+        import logging
+        logging.getLogger("uvicorn.error").info("PLAYBACK_HTTP status=%d elapsed_ms=%d",res.status_code,round((monotonic()-started)*1000))
     res.headers["X-Content-Type-Options"]="nosniff"
     res.headers["Referrer-Policy"]="no-referrer"
     if req.url.path.startswith("/admin"):
