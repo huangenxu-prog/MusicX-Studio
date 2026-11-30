@@ -24,7 +24,7 @@ finish(){
   trap - EXIT
   if (( rc && changed )); then
     set +e
-    for f in catalog.py providers.py worker.py home_topics.py home_topics_refresh.py; do
+    for f in catalog.py providers.py worker.py home_topics.py home_topics_refresh.py lx_metadata_collect.py; do
       if [[ -f "$backup/$f" ]]; then cp -a "$backup/$f" "$api/$f"; else rm -f "$api/$f"; fi
     done
     systemctl restart musicxstudio
@@ -41,16 +41,23 @@ import base64,hashlib,json,pathlib,sys,urllib.request
 api,work=map(pathlib.Path,sys.argv[1:])
 files={
 "catalog.py":("90aa76db9b3d1db385f616bb90733dad254a4057",{"7566ec90ec6e822b534819d36710578a9abc1af5","1cd58e6628613903efd888135642c01c79abb0c1","2ebed4169d12f4e7eac6cab3e759ed5f10ddafc9"}),
-"providers.py":("b1dffc05c070b9300ea6f37507e35a660f142eda",{"58b122f284bf280de219adac9c9517121399bdf5"}),
+"providers.py":("b1dffc05c070b9300ea6f37507e35a660f142eda",{"ca1b175ddf31d132214e9a3dbe36038c1d8d9b8a","58b122f284bf280de219adac9c9517121399bdf5"}),
 "worker.py":("c0a3b3c089b10a9f8c0f2a8360ec9b7cf7f51aef",{"93244f4b711a61275ccad33450e29c1ec9e90dbc"}),
 "home_topics.py":("746cc4da41f180ced0e66f102ae1861cbbb382d8",{None,"78d1fd43a3ac8a57896938f882bb0b763ea90040"}),
 "home_topics_refresh.py":("4d9c32312518d0c008cf32dff00fd38f44725d65",{None}),
+"lx_metadata_collect.py":("eeb379274cc8ecfc04bc02383acf94300b574ff3",{None}),
 }
 def blob(data):return hashlib.sha1(("blob "+str(len(data))+"\0").encode()+data).hexdigest()
+mismatches=[]
 for name,(new,old) in files.items():
     path=api/name
     actual=blob(path.read_bytes()) if path.exists() else None
-    if actual not in old|{new}:raise SystemExit("BASELINE_MISMATCH "+name+" "+str(actual))
+    if actual not in old|{new}:mismatches.append((name,actual))
+    print("BASELINE",name,actual,flush=True)
+if mismatches:
+    for name,actual in mismatches:print("BASELINE_MISMATCH",name,actual,flush=True)
+    raise SystemExit("BASELINE_CHECK_FAILED_NO_CHANGES")
+for name,(new,old) in files.items():
     with urllib.request.urlopen("https://api.github.com/repos/huangenxu-prog/MusicX-Studio/git/blobs/"+new,timeout=45) as r:
         data=base64.b64decode(json.load(r)["content"])
     if blob(data)!=new:raise ValueError("HASH_MISMATCH "+name)
@@ -64,7 +71,9 @@ cp "$work/"*.py "$work/server/"
 (cd "$work" && "$py" - <<'PY'
 import json,tempfile
 from unittest.mock import patch
-from server import catalog as c,home_topics as h,home_topics_refresh as r
+from server import catalog as c,home_topics as h,home_topics_refresh as r,providers as p
+assert p.wy_song({'id':1,'name':'test','artists':[{'name':'artist'}],'album':{'id':2,'name':'album'},'duration':180000})['sourceID']=='1'
+assert p.song_metadata('tx',{'songid':123})['songId']==123
 with tempfile.TemporaryDirectory() as d:
     db=c.connect(d+"/test.db");c.init(db)
     before=c.configs(db,"active")
@@ -88,7 +97,7 @@ with tempfile.TemporaryDirectory() as d:
 print("HOME_TOPICS_FIXTURES_OK",flush=True)
 PY
 )
-for f in catalog.py providers.py worker.py home_topics.py home_topics_refresh.py; do
+for f in catalog.py providers.py worker.py home_topics.py home_topics_refresh.py lx_metadata_collect.py; do
   if [[ -f "$api/$f" ]]; then cp -a "$api/$f" "$backup/"; fi
 done
 changed=1
