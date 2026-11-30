@@ -58,7 +58,23 @@ def resolve_configured_track(platform,original,quality,item=None):
         _LOG.warning("PLAYBACK_REJECT platform=%s requested=%s reason=%s actual_quality=%s",
                      platform,quality,rejection_reasons(result),
                      result.quality if result.quality in QUALITIES else "unsupported")
-    return result if accepted else Result(Status.ERROR)
+    if accepted:
+        return result
+    # An otherwise valid direct URL with a public literal IP cannot be
+    # consumed by the frozen iOS client. Treat this tier as unavailable,
+    # allowing its existing advertised-quality fallback, not an entitlement
+    # bypass. All other malformed URLs remain hard failures.
+    if platform=="tx" and rejection_reasons(result)=="ip_host":
+        try:
+            host=urlsplit(result.url).hostname
+            address=ipaddress.ip_address(host)
+            if address.is_global and not address.is_multicast and not address.is_reserved:
+                _LOG.info("PLAYBACK_TIER_UNUSABLE platform=%s requested=%s reason=public_ip_host",
+                          platform,quality)
+                return Result(Status.NO_MATCH)
+        except (ValueError,TypeError):
+            pass
+    return Result(Status.ERROR)
 
 
 def lookup_track(platform, original, title="", artist=""):
