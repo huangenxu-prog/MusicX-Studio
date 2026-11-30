@@ -39,6 +39,19 @@ final class PlayerStore: ObservableObject {
     private var playerStatusObservation: NSKeyValueObservation?
     private var itemStatusObservation: NSKeyValueObservation?
     private var lifecycleObservers: [NSObjectProtocol] = []
+    private var bufferStartedAt: Date?
+
+    private func logBufferEnd(_ result: String) {
+        guard let started = bufferStartedAt else { return }
+        bufferStartedAt = nil
+        let elapsed = Date().timeIntervalSince(started)
+        guard elapsed >= 1 else { return }
+        MusicSourceDiagnostics.shared.record(
+            event: "playback-buffer", source: activePlaybackDiagnosticSource,
+            provider: "avplayer", duration: elapsed, result: result,
+            detail: "playback_id=\(activePlaybackDiagnosticID ?? "unknown"); position=\(currentTime)"
+        )
+    }
 
     var diagnosticFileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -106,6 +119,18 @@ final class PlayerStore: ObservableObject {
                 self.recordDiagnostic("player-time-control=\(player.timeControlStatus.rawValue)")
                 let shouldBePlaying = self.wantsPlayback && player.timeControlStatus == .playing
                 let shouldBeBuffering = self.wantsPlayback && player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                if shouldBeBuffering {
+                    if self.bufferStartedAt == nil {
+                        self.bufferStartedAt = Date()
+                        MusicSourceDiagnostics.shared.record(
+                            event: "playback-buffer", source: self.activePlaybackDiagnosticSource,
+                            provider: "avplayer", duration: 0, result: "waiting",
+                            detail: "playback_id=\(self.activePlaybackDiagnosticID ?? "unknown"); position=\(self.currentTime)"
+                        )
+                    }
+                } else {
+                    self.logBufferEnd(shouldBePlaying ? "resumed" : "ended")
+                }
                 self.isBuffering = shouldBeBuffering
                 if self.isPlaying != shouldBePlaying {
                     self.isPlaying = shouldBePlaying
@@ -128,6 +153,17 @@ final class PlayerStore: ObservableObject {
             }
         }
         let center = NotificationCenter.default
+        lifecycleObservers.append(center.addObserver(forName: .AVPlayerItemPlaybackStalled, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor [weak self] in
+                guard let self, let item = note.object as? AVPlayerItem,
+                      item === self.player.currentItem, self.wantsPlayback else { return }
+                MusicSourceDiagnostics.shared.record(
+                    event: "playback-stalled", source: self.activePlaybackDiagnosticSource,
+                    provider: "avplayer", duration: 0, result: "stalled",
+                    detail: "playback_id=\(self.activePlaybackDiagnosticID ?? "unknown"); position=\(self.currentTime)"
+                )
+            }
+        })
         lifecycleObservers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.recordDiagnostic("app-did-enter-background") }
         })
@@ -305,6 +341,7 @@ final class PlayerStore: ObservableObject {
               artworkURL: URL? = nil, artworkSong: MusicSong? = nil,
               diagnosticID: String? = nil, requestedAt: Date? = nil,
               diagnosticSource: String? = nil, startAt: TimeInterval = 0) {
+        logBufferEnd("replaced")
         errorMessage = nil
         activePlaybackDiagnosticID = diagnosticID
         activePlaybackRequestedAt = requestedAt
@@ -370,6 +407,7 @@ final class PlayerStore: ObservableObject {
     }
 
     func pauseForTrackChange() {
+        logBufferEnd("track-change")
         wantsPlayback = false
         player.pause()
         isPlaying = false
@@ -406,6 +444,7 @@ final class PlayerStore: ObservableObject {
     }
 
     func pause() {
+        logBufferEnd("paused")
         wantsPlayback = false
         player.pause()
         isPlaying = false
@@ -429,6 +468,7 @@ final class PlayerStore: ObservableObject {
     @discardableResult
     func replayCurrentTrack() -> Bool {
         guard let url = currentStreamURL, player.currentItem != nil else { return false }
+        logBufferEnd("replay")
         seekRequestID = UUID()
         wantsPlayback = true
         isPlaying = false
@@ -469,7 +509,9 @@ final class PlayerStore: ObservableObject {
         }
     }
 
-    func stop() {
+    func stop(error: String? = nil) {
+        logBufferEnd("stopped")
+        if let error { errorMessage = error }
         wantsPlayback = false
         seekRequestID = UUID()
         player.pause()
