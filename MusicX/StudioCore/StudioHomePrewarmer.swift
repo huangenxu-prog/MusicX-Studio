@@ -9,7 +9,9 @@ actor StudioHomePrewarmer {
         defer { running = false }
         let api = StudioContentAPI(server: server)
         var seen = Set<String>()
-        let items = feed.sections.flatMap(\.items).filter { seen.insert($0.id).inserted }
+        // Supplemental shelves load on demand; keep the original warmup budget.
+        let items = feed.sections.filter { !$0.type.hasPrefix("home_") }
+            .flatMap(\.items).filter { seen.insert($0.id).inserted }
         let urls = Set(items.compactMap(\.artworkURL))
         // Metadata requests take priority over image downloads. Warm the same
         // keys consumed by category/scene/detail views, not a separate cache.

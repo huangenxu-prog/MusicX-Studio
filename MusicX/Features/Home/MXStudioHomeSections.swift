@@ -206,6 +206,84 @@ struct MXStudioRemoteCover: View {
     }
 }
 
+/// Additive shelves use the same dimensions, artwork, colors and native zoom
+/// sources as the frozen editorial shelves; offscreen cards are lazy.
+private struct MXStudioLazyEditorialShelf<Content: View>: View {
+    let title: String
+    var onMore: (() -> Void)? = nil
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            MXStudioHomeTitle(title: title, onMore: onMore)
+                .padding(.horizontal, MXStudioEditorialMetrics.inset)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: MXStudioEditorialMetrics.spacing) {
+                    content(MXStudioEditorialMetrics.squareWidth)
+                }.padding(.horizontal, MXStudioEditorialMetrics.inset)
+            }
+        }
+    }
+}
+
+struct MXStudioRecentShelf: View {
+    let songs: [MXLightTrack]
+    let onMore: () -> Void
+    let onSong: (Int) -> Void
+
+    var body: some View {
+        if !songs.isEmpty {
+            MXStudioLazyEditorialShelf(title: "最近播放", onMore: onMore) { width in
+                ForEach(songs.prefix(24)) { track in
+                    Button { onSong(track.id) } label: {
+                        MXStudioEditorialTile(title: track.title, subtitle: track.artist, width: width) {
+                            MXStudioRemoteCover(url: track.artworkURL, song: track.song)
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+struct MXStudioSupplementalShelf: View {
+    let section: StudioSection
+    let onMore: (() -> Void)?
+    let onOpen: (StudioItem) -> Void
+
+    private var visible: [StudioItem] {
+        section.items.filter { ["song", "album", "playlist", "artist", "category", "chart"].contains($0.kind) }
+    }
+
+    var body: some View {
+        if !visible.isEmpty {
+            MXStudioLazyEditorialShelf(title: section.name, onMore: onMore) { width in
+                ForEach(visible) { item in
+                    if item.kind == "song" {
+                        Button { onOpen(item) } label: { tile(item, width: width) }
+                            .buttonStyle(.plain)
+                    } else {
+                        MXStudioZoomButton(coverAspect: 1, action: { onOpen(item) },
+                                           sourceID: "supplemental-" + section.id + "-" + item.id) {
+                            tile(item, width: width)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func tile(_ item: StudioItem, width: CGFloat) -> some View {
+        let kind: MXArtworkKind = item.kind == "album" ? .album :
+            item.kind == "artist" ? .artist : item.kind == "song" ? .song : .playlist
+        let subtitle = item.artist.isEmpty ? (item.kind == "album" ? "专辑" :
+            item.kind == "artist" ? "代表作品" : "精选歌单") : item.artist
+        return MXStudioEditorialTile(title: item.title, subtitle: subtitle, width: width) {
+            MXStudioRemoteCover(url: item.artworkURL, kind: kind, song: item.song)
+        }
+    }
+}
+
 enum MXStudioFeatured: String, CaseIterable, Identifiable {
     case daily, favorites, shuffle, memories, chinese_hits, radio, instrumental, discover
     var id: String { rawValue }

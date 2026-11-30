@@ -7,6 +7,7 @@ import unicodedata
 from pathlib import Path
 
 from .providers import FEEDS
+from .home_topics import TOPICS as HOME_TOPICS
 
 TYPES = {
     "radio": ("一键随心听", ["hot", "new"], "song"), "drive": ("驾车", ["drive"], "playlist"),
@@ -15,6 +16,8 @@ TYPES = {
     "charts": ("排行榜", ["hot", "new"], "chart"), "albums": ("热门专辑", ["hot"], "album"),
     "artists": ("热门歌手", ["artists"], "artist"), "playlists": ("推荐歌单", ["playlists"], "playlist"),
     "categories": ("音乐分类", ["categories"], "category"), "guess": ("猜你喜欢", ["hot", "new"], "song")}
+BASE_TYPES = tuple(TYPES)
+TYPES.update({kind:(name,[feed],resource) for kind,(name,feed,resource,count,platforms) in HOME_TOPICS.items()})
 PLATFORMS = ["wy", "tx", "kw", "kg"]
 
 
@@ -23,6 +26,10 @@ def dump(obj):
 
 
 def defaults(kind, order):
+    if kind in HOME_TOPICS:
+        name,feed,resource,count,platforms=HOME_TOPICS[kind]
+        return dict(id=kind,type=kind,name=name,position=order,count=count,enabled=True,
+                    platforms=list(platforms),hours=24,mode="auto",choices=[])
     return dict(id=kind, type=kind, name=TYPES[kind][0], position=order, count=24 if kind in ("artists","new","guess") else 6, enabled=True,
                 platforms=(["wy","tx"] if kind=="daily" else PLATFORMS[:]), hours=12, mode="auto", choices=[])
 
@@ -55,7 +62,7 @@ def init(db):
     CREATE TABLE IF NOT EXISTS detail(id TEXT PRIMARY KEY,checked INTEGER,body TEXT);
     CREATE TABLE IF NOT EXISTS release(id INTEGER PRIMARY KEY AUTOINCREMENT,created INTEGER,body TEXT,config TEXT);
     """)
-    for i, kind in enumerate(TYPES):
+    for i, kind in enumerate(BASE_TYPES):
         raw = dump(defaults(kind, i))
         db.execute("INSERT OR IGNORE INTO section VALUES(?,?,?)", (kind, raw, raw))
     db.commit()
@@ -157,6 +164,7 @@ def compose(db,c):
     items=[]
     artist_names=set()
     song_names=set()
+    topic_names=set()
     for rid in ids:
         if rid in omitted:
             continue
@@ -166,6 +174,12 @@ def compose(db,c):
                 name=norm(obj.get("title"))
                 if name and name in artist_names:continue
                 if name:artist_names.add(name)
+            if c["type"] in HOME_TOPICS:
+                key=(norm(obj.get("title")),norm(obj.get("artist")))
+                if c["type"]=="home_era":
+                    key=(obj.get("topicEra") or key[0],"")
+                if key in topic_names:continue
+                topic_names.add(key)
             if c["type"] in ("new","guess"):
                 key=(norm(obj.get("title")),norm(obj.get("artist")))
                 if all(key) and key in song_names:continue

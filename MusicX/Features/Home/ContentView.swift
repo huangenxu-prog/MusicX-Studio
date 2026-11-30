@@ -1152,6 +1152,13 @@ struct ContentView: View {
         let newTracks = new?.items.compactMap(\.song) ?? []
         let guessTracks = guess?.items.compactMap(\.song) ?? []
         MXStudioHomeHero(onOpen: openStudioFeatured)
+        let history = Array(recentSongs.prefix(24))
+        if !history.isEmpty {
+            MXStudioRecentShelf(songs: history.map(lightSong), onMore: {
+                lightLibrarySegment = "recent"
+                selectedTab = .library
+            }, onSong: { id in playLightLibrarySong(id, section: "recent") })
+        }
         MXStudioChartStrip(onMore: { discoveryRoute = .charts }, onChart: studioChart)
         MXStudioCoverGrid(title: "此刻心情", covers: MXStudioCover.scenes, onOpen: openStudioCover,
                           onMore: { selectedTab = .playlists }, horizontal: true)
@@ -1171,6 +1178,22 @@ struct ContentView: View {
         }
         MXStudioCoverGrid(title: "音乐风格", covers: MXStudioCover.categories, onOpen: openStudioCover,
                           onMore: { selectedTab = .playlists }, horizontal: true)
+        if let server {
+            ForEach(sections.filter { $0.type.hasPrefix("home_") && !$0.items.isEmpty }) { section in
+                let tracks = section.items.compactMap(\.song)
+                MXStudioSupplementalShelf(section: section,
+                    onMore: tracks.isEmpty ? nil : {
+                        pushLightRoute(.studio(StudioDestination(section: section, server: server)))
+                    },
+                    onOpen: { item in
+                        if let song = item.song {
+                            playCollectionTrack(song, in: tracks)
+                        } else {
+                            pushLightRoute(.studio(StudioDestination(item: item, server: server)))
+                        }
+                    })
+            }
+        }
         MXStudioHomeSongs(title: "为你推荐",
                           songs: Array(guessTracks.prefix(24)).map { lightSong(appSong(from: $0)) },
                           onMore: {

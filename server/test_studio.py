@@ -37,6 +37,31 @@ class StudioTest(unittest.TestCase):
             self.assertEqual(len(h.refresh(self.db)),5)
         self.assertEqual(h.read(self.db)[0],"夜曲")
 
+    def test_home_topics_are_additive_and_idempotent(self):
+        from . import home_topics as h
+        db=self.db
+        before=c.configs(db,"active")
+        draft=c.configs(db,"draft")
+        self.assertEqual(len(before),12)
+        self.assertEqual(len(h.seed(db)),len(h.TOPICS))
+        self.assertEqual(h.seed(db),[])
+        self.assertEqual([x for x in c.configs(db,"active") if x["id"] in {v["id"] for v in before}],before)
+        self.assertEqual([x for x in c.configs(db,"draft") if x["id"] in {v["id"] for v in draft}],draft)
+        self.assertEqual(c.defaults("home_classic",99)["count"],24)
+        self.assertEqual(c.defaults("home_hot_albums",99)["count"],12)
+        self.assertEqual(c.defaults("home_era",99)["count"],6)
+        cfg=c.defaults("home_live",99)
+        with db:
+            c.ingest(db,"wy","home_live",[song("wy","1",title="夜曲 (Live)"),song("wy","2",title="夜曲 (Live)"),song("wy","3",title="后来 (现场)")])
+        self.assertEqual([x["title"] for x in c.compose(db,cfg)["items"]],["夜曲 (Live)","后来 (现场)"])
+        self.assertTrue(all(pair[0] in ("wy","tx") for pair in c.eligible(cfg)))
+
+    def test_home_topic_live_filters_recorded_versions(self):
+        from . import home_topics as h
+        item=dict(source="wy",sourceID="123",kind="playlist",title="Live现场")
+        with patch("server.home_topics.playlists",return_value=[item]),patch("server.providers.members",return_value=[song("wy","1",title="录音室版"),song("wy","2",title="现场版"),song("wy","3",title="Live 版")]):
+            self.assertEqual([x["sourceID"] for x in h.collect("wy","home_live")],["2","3"])
+
     def test_identity(self):
         rid=c.record(self.db,song("wy","1"))
         self.assertEqual(rid,c.record(self.db,song("tx","2",duration=181)))

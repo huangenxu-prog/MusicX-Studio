@@ -4,6 +4,7 @@ import json
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from .home_topics import TOPICS as HOME_TOPICS
 
 WY = "https://music.163.com/api/"
 CHARTS = {"wy": {"new": 3779629, "hot": 3778678}, "tx": {"new": 27, "hot": 26},
@@ -14,6 +15,7 @@ FEEDS += [("wy", k) for k in ["artists", "playlists", "categories", *SCENES]]
 FEEDS += [("kw", k) for k in ["playlists", "categories", *SCENES]]
 FEEDS += [("tx", "playlists"), ("kg", "artists"), ("kg","categories")]
 FEEDS += [(p, "daily") for p in ("wy", "tx", "kw")]
+FEEDS += [(p,feed) for _,feed,_,_,platforms in HOME_TOPICS.values() if feed.startswith("home_") for p in platforms]
 KW_LIST = "https://wapi.kuwo.cn/api/pc/classify/playlist/"
 KG = "https://mobileservice.kugou.com/api/v3/"
 KW_SCENES = {"drive": "376", "commute": "2202", "scene": "354", "study":"1876", "exercise":"366"}
@@ -123,6 +125,9 @@ def kuwo_lists(tag=None):
 
 
 def collect(platform, feed):
+    if feed.startswith("home_"):
+        from .home_topics import collect as collect_topic
+        return collect_topic(platform,feed)
     if feed in CHARTS[platform]:
         return board(platform, feed)
     if feed=="daily":

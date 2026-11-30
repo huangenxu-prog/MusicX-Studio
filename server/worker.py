@@ -64,6 +64,7 @@ def refresh_details(db):
         return
     due={}
     for section in json.loads(row[0]):
+        if section["type"].startswith("home_"):continue  # new shelves load on demand
         for item in section["items"]:
             if item["kind"] not in ("artist","playlist","category"):
                 continue
