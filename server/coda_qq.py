@@ -10,13 +10,14 @@ import json
 import re
 import secrets
 from time import monotonic
-from urllib.parse import urlencode, urlsplit, urljoin
+from urllib.parse import urlencode, urlsplit, urljoin, urlunsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 from urllib.error import HTTPError
 
 RPC = "https://u.y.qq.com/cgi-bin/musicu.fcg"
 CDN_HOSTS = frozenset(("isure.stream.qqmusic.qq.com", "dl.stream.qqmusic.qq.com",
-                       "ws.stream.qqmusic.qq.com", "streamoc.music.tc.qq.com"))
+                       "ws.stream.qqmusic.qq.com", "streamoc.music.tc.qq.com",
+                       "aqqmusic.tc.qq.com", "sjy6.stream.qqmusic.qq.com"))
 MAX_JSON = 1024 * 1024
 GUID = str(secrets.randbelow(9000000000) + 1000000000)
 
@@ -35,6 +36,40 @@ def _approved_cdn(url):
                 and not parsed.password and not parsed.fragment)
     except (ValueError, TypeError):
         return False
+
+
+def _https_base(base):
+    """Normalize only known provider origins; never send a cleartext request."""
+    try:
+        u = urlsplit(base)
+        if (u.scheme not in ("http", "https") or u.hostname not in CDN_HOSTS
+                or u.username or u.password or u.query or u.fragment
+                or u.path not in ("", "/")
+                or u.port not in (None, 80 if u.scheme == "http" else 443)):
+            return None
+        result = urlunsplit(("https", u.hostname, "/", "", ""))
+        return result if _approved_cdn(result) else None
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _candidates(path, bases, filename):
+    try:
+        p = urlsplit(path)
+        if p.scheme or p.netloc:
+            candidates = [path] if p.scheme == "https" else []
+        else:
+            # Accept the exact requested file only; no alternative filename,
+            # path traversal, or host replacement.
+            if p.path not in (filename, "/" + filename) or p.fragment:
+                return []
+            candidates = [urljoin(base, path) for raw in bases
+                          if (base := _https_base(raw)) is not None]
+        return list(dict.fromkeys(url for url in candidates
+                                  if _approved_cdn(url)
+                                  and urlsplit(url).path == "/" + filename))
+    except (TypeError, ValueError):
+        return []
 
 
 def _transport(method, url, payload, timeout):
@@ -89,6 +124,11 @@ def resolve_qq(source_id, quality, transport=_transport, budget=1.8):
             return {"status": "no_match"}
         if pay["pay_play"] != 0:
             return {"status": "denied"}
+        # Conflicting or incomplete paid-track metadata is not evidence of
+        # anonymous full-track entitlement. Skip before requesting playback.
+        if any(type(pay.get(k)) is not int or pay[k] != 0
+               for k in ("pay_month", "price_track", "price_album")):
+            return {"status": "no_match"}
         file = track.get("file") or {}
         media = file.get("media_mid")
         size = file.get("size_128mp3")
@@ -125,12 +165,7 @@ def resolve_qq(source_id, quality, transport=_transport, budget=1.8):
             return {"status": "denied"}
         if info.get("freeTrialInfo") or info.get("trial") or info.get("isTrial"):
             return {"status": "denied"}
-        candidates = [path] if path.startswith("https://") else [
-            urljoin(base, path) for base in data.get("sip", [])
-            if isinstance(base, str) and _approved_cdn(base)]
-        for url in dict.fromkeys(candidates):
-            if not _approved_cdn(url) or not urlsplit(url).path.endswith("/" + filename):
-                continue
+        for url in _candidates(path, data.get("sip") or [], filename):
             try:
                 header = call("HEAD", url)
             except HTTPError as error:
