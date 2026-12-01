@@ -327,6 +327,11 @@ from .lx_inventory import MAX_BACKUP
 def source_store():
     return PrivateSourceStore(Path(os.environ.get("STUDIO_LX_DIR",str(Path(os.environ.get("STUDIO_DB","/var/lib/musicxstudio/studio.db")).parent/"lx-private"))))
 
+@app.get("/admin/engines",dependencies=[Depends(admin)])
+def engine_status():
+    from .standby_management import status
+    return status()
+
 @app.get("/admin/sources",dependencies=[Depends(admin)])
 def source_inventory():
     return source_store().list_inventory()
