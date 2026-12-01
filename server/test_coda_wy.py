@@ -6,7 +6,7 @@ from pathlib import Path
 from .coda_engine import CodaEngine
 from .engine_contract import Track, Status
 from .coda_worker import Handler, dispatch
-from .coda_wy import resolve_wy, encode_request
+from .coda_wy import resolve_wy, encode_request, normalize_free_url
 
 
 class WyTests(unittest.TestCase):
@@ -20,6 +20,24 @@ class WyTests(unittest.TestCase):
 
     def test_standard(self):
         self.assertEqual(self.resolve()["status"], "ok")
+
+    def test_live_origin_http_normalized_to_https(self):
+        result = self.resolve(url="http://m10.music.126.net/sample.mp3?fixture=1")
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["url"], "https://m10.music.126.net/sample.mp3?fixture=1")
+
+    def test_unverified_or_unsafe_origins(self):
+        for url in ("http://m701.music.126.net/sample.mp3",
+                    "http://example.org/sample.mp3",
+                    "http://m10.music.126.net:81/sample.mp3",
+                    "http://user@m10.music.126.net/sample.mp3",
+                    "http://m10.music.126.net/sample.mp3#fragment"):
+            self.assertIsNone(normalize_free_url(url))
+            self.assertEqual(self.resolve(url=url)["status"], "no_match")
+
+    def test_uncertain_fee_skipped(self):
+        self.assertEqual(self.resolve(fee=8)["status"], "no_match")
+        self.assertEqual(self.resolve(fee=None)["status"], "no_match")
 
     def test_denied(self):
         for change in ({"fee": 1}, {"freeTrialInfo": {"end": 30}}, {"code": 403}):

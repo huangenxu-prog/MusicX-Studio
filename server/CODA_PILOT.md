@@ -18,3 +18,6 @@ The comparison measures only overlap on baseline-approved exact IDs at 128k. Bas
 
 ## Fourth revision: CDN origin normalization
 Observed upstream HTTP base origins aqqmusic.tc.qq.com and sjy6.stream.qqmusic.qq.com respond over TLS at the root; root HTTP 403 does not establish resource access. Only these exact additional origins are permitted, with HTTPS for relative resource URLs and exact requested filename matching. Never retry a CDN authorization denial. Conflicting or incomplete subscription/purchase metadata now skips the sample before playback resolution; use independently confirmed public/free tracks for live acceptance. No production settings or deployed files are changed by this commit.
+
+## Fifth revision: NetEase free-track TLS compatibility
+Two fee=0 anonymous candidate samples (110191, 114628) returned HTTP resources on m10.music.126.net; exact HTTPS HEAD probes returned matching Content-Length and audio/mpeg. Normalize only this observed HTTP origin to HTTPS, preserving path and query and rejecting credentials, fragments and unexpected ports. Do not convert other HTTP origins. Restrict this pilot to explicit fee=0; fee=8 remains excluded pending entitlement verification. Existing trial, format, size, expiry and denial checks remain. HEAD verifies metadata, not actual playback or licensing; keep isolated from production.

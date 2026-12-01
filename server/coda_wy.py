@@ -9,7 +9,7 @@ import json
 import re
 import subprocess
 from time import monotonic
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, build_opener, ProxyHandler
 from urllib.error import HTTPError
 from .coda_qq import NoRedirect, MAX_JSON
@@ -39,6 +39,24 @@ def approved(url):
                 and u.port in (None, 443) and not u.username and not u.password and not u.fragment)
     except (TypeError, ValueError):
         return False
+
+
+def normalize_free_url(url):
+    """Use TLS on the exact origin verified in the free-track live audit."""
+    if not isinstance(url, str) or len(url) > 4096 or any(c.isspace() for c in url):
+        return None
+    if approved(url):
+        return url
+    try:
+        p = urlsplit(url)
+        if (p.scheme != "http" or p.hostname != "m10.music.126.net"
+                or p.username or p.password or p.fragment
+                or p.port not in (None, 80) or not p.path.startswith("/")):
+            return None
+        result = urlunsplit(("https", p.hostname, p.path, p.query, ""))
+        return result if approved(result) else None
+    except (TypeError, ValueError):
+        return None
 
 
 def request_song(source_id, timeout):
@@ -82,9 +100,9 @@ def resolve_wy(source_id, quality, request=request_song, verify=probe, budget=1.
             return {"status": "denied"}
         if row.get("fee") not in (0, 8) and row.get("fee") is not None:
             return {"status": "denied"}
-        if row.get("fee") not in (0, 8) or row.get("code") != 200:
+        if type(row.get("fee")) is not int or row["fee"] != 0 or row.get("code") != 200:
             return {"status": "no_match"}
-        url, size, duration = row.get("url"), row.get("size"), row.get("time")
+        url, size, duration = normalize_free_url(row.get("url")), row.get("size"), row.get("time")
         if (not isinstance(url, str) or not approved(url)
                 or "freeTrialInfo" not in row or row.get("br") != 128000
                 or row.get("type") != "mp3" or type(size) is not int
