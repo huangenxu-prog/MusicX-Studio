@@ -15,6 +15,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m compileall -q server/coda_engine.py server/coda_qq.py server/coda_worker.py server/coda_wy.py
-      - run: python -m unittest -v server.test_coda_engine server.test_coda_worker server.test_coda_wy server.test_coda_compare server.test_coda_qq_audit
+      - run: python -m unittest -v server.test_coda_engine server.test_coda_worker server.test_coda_wy server.test_coda_compare server.test_coda_qq_audit server.test_coda_dispatch
 
       - run: bash -n server/deploy/stage_coda.sh
