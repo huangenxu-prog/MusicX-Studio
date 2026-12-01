@@ -33,3 +33,6 @@ Free candidate samples 2626124368 and 1986498195 yielded exact HTTPS HEAD size a
 
 ## Ninth revision: NetEase transient diagnostics
 Add fixed, URL-free warning events for API/HEAD failure stages and header mismatch. Retry the same read-only operation at most once across the entire resolution, only for HTTP 502/503/504, temporary DNS or selected transient connection failures/timeouts, and only with at least 250 ms remaining in the existing 1.8 s cooperative budget. No retry on permission denial, rate limits, certificate errors or validation mismatch. No changes to QQ, cache, rights gates or production. Python socket/DNS calls are not a hard wall-clock deadline; live fault recovery remains to be measured.
+
+## QQ metadata audit
+The pinned upstream QQMusicAPI.swift documents VIP empty responses and possible data-center restrictions. Its search fee mapping defaults absent values to zero; that is not sufficient evidence for anonymous playback. Keep existing strict eligibility checks. Run `python3 -m server.coda_qq_audit --catalog /var/lib/musicxstudio/studio.db --limit 60` for seeded read-only catalog sampling and reason counts. No vkey or CDN calls, no production changes. Stop on authentication or rate-limit HTTP failures or three consecutive upstream failures. Candidate labels are metadata only.
