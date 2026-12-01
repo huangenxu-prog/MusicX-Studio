@@ -456,7 +456,8 @@ def main():
         else:raise RuntimeError("audit host startup failed")
         # Dedicated user has read access to the prepared job but not production data.
         p=subprocess.run(["runuser","-u","musicxaudit","--","node",str(BASE/"audit.mjs")],
-                         text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6600)
+                         text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=6600)
+        print("AUDIT_CHILD_EXIT", p.returncode, "ERROR_CODES", [x for x in ("AUDIT_", "EACCES", "ENOENT", "TypeError", "ReferenceError", "SyntaxError", "ECONNREFUSED") if x in (p.stderr or "")], flush=True)
         complete=False
         for line in p.stdout.splitlines():
             try:r=json.loads(line)
