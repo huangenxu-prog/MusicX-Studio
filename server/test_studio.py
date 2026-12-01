@@ -484,23 +484,41 @@ class OfficialMetadataGatewayTest(unittest.TestCase):
                 query("search","tx","","hello",1,10)
                 f.assert_called_once_with("tx","hello",1,10)
 
-    def test_official_search_skips_malformed_rows(self):
+    def test_official_search_rejects_malformed_response_and_preserves_valid_rows(self):
         from .official_metadata import search
         good={"name":"Track","singer":"Artist","isLocal":False,
               "meta":{"source":"kg","musicId":"id_1","hash":"hash"}}
-        with patch("server.official_metadata.request",return_value={"list":[{},good,None]}):
-            rows=search("kg","Track",1,30)
-        self.assertEqual([x["sourceID"] for x in rows],["id_1"])
+        with patch("server.official_metadata.request",return_value={"list":[good,{}]}):
+            with self.assertRaises(KeyError):
+                search("kg","Track",1,30)
+        with patch("server.official_metadata.request",return_value={"list":[good]}):
+            self.assertEqual([x["sourceID"] for x in search("kg","Track",1,30)],["id_1"])
 
-    def test_kugou_empty_official_search_uses_same_platform_metadata(self):
+    def test_kugou_official_search_does_not_switch_metadata_adapter(self):
         from .studio_content import query
-        good=song("kg","1")
         with patch.dict(os.environ,STUDIO_OFFICIAL_METADATA="1"), \
              patch("server.official_metadata.search",return_value=[]) as official, \
-             patch("server.studio_content.search",return_value=[good]) as fallback:
-            self.assertEqual(query("search","kg","","夜曲",1,50),[good])
-            official.assert_called_once_with("kg","夜曲",1,30)
-            fallback.assert_called_once_with("kg","夜曲",1,30,False)
+             patch("server.studio_content.search") as fallback:
+            self.assertEqual(query("search","kg","","夜曲",1,50),[])
+            official.assert_called_once_with("kg","夜曲",1,50)
+            fallback.assert_not_called()
+            official.side_effect=ValueError("fixture upstream unavailable")
+            with self.assertRaises(ValueError):
+                query("search","kg","","夜曲",1,50)
+            fallback.assert_not_called()
+
+    def test_malformed_official_search_preserves_last_good_cache(self):
+        from .studio_content import content
+        good={"name":"Track","singer":"Artist","isLocal":False,
+              "meta":{"source":"kg","musicId":"id_1","hash":"hash"}}
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(os.environ,STUDIO_DB=tmp+"/db",STUDIO_OFFICIAL_METADATA="1"):
+            with patch("server.official_metadata.request",return_value={"list":[good]}):
+                saved=content("search","kg","","fixture",1,30)
+            self.assertEqual([x["sourceID"] for x in saved],["id_1"])
+            with patch("server.official_metadata.request",return_value={"list":[good,{}]}):
+                self.assertEqual(content("search","kg","","fixture",1,30,True),saved)
+                with self.assertRaises(KeyError):
+                    content("search","kg","","uncached",1,30,True)
 
     def test_official_rejects_incomplete_collection(self):
         from .official_metadata import full_playlist
