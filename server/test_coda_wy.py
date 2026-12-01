@@ -22,18 +22,28 @@ class WyTests(unittest.TestCase):
         self.assertEqual(self.resolve()["status"], "ok")
 
     def test_live_origin_http_normalized_to_https(self):
-        result = self.resolve(url="http://m10.music.126.net/sample.mp3?fixture=1")
-        self.assertEqual(result["status"], "ok")
-        self.assertEqual(result["url"], "https://m10.music.126.net/sample.mp3?fixture=1")
+        for host in ("m10.music.126.net", "m701.music.126.net", "m801.music.126.net"):
+            with self.subTest(host=host):
+                result = self.resolve(url=f"http://{host}/sample.mp3?fixture=1")
+                self.assertEqual(result["status"], "ok")
+                self.assertEqual(result["url"], f"https://{host}/sample.mp3?fixture=1")
 
     def test_unverified_or_unsafe_origins(self):
-        for url in ("http://m701.music.126.net/sample.mp3",
+        for url in ("http://m702.music.126.net/sample.mp3",
                     "http://example.org/sample.mp3",
                     "http://m10.music.126.net:81/sample.mp3",
                     "http://user@m10.music.126.net/sample.mp3",
                     "http://m10.music.126.net/sample.mp3#fragment"):
             self.assertIsNone(normalize_free_url(url))
             self.assertEqual(self.resolve(url=url)["status"], "no_match")
+
+    def test_standard_bitrate_rounding(self):
+        for bitrate in (127872, 127998, 128002, 128128):
+            with self.subTest(bitrate=bitrate):
+                self.assertEqual(self.resolve(br=bitrate)["status"], "ok")
+        for bitrate in (127871, 128129, 96000, 320000, None, True, "128000"):
+            with self.subTest(bitrate=bitrate):
+                self.assertEqual(self.resolve(br=bitrate)["status"], "no_match")
 
     def test_uncertain_fee_skipped(self):
         self.assertEqual(self.resolve(fee=8)["status"], "no_match")

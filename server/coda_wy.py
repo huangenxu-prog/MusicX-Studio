@@ -16,6 +16,9 @@ from .coda_qq import NoRedirect, MAX_JSON
 
 PATH = "/api/song/enhance/player/url/v1"
 ENDPOINT = "https://interface.music.163.com/eapi/song/enhance/player/url/v1"
+VERIFIED_HTTP_ORIGINS = frozenset(("m10.music.126.net", "m701.music.126.net", "m801.music.126.net"))
+STANDARD_BITRATE = 128000
+BITRATE_TOLERANCE = 128
 
 
 def encode_request(source_id, timeout):
@@ -42,14 +45,14 @@ def approved(url):
 
 
 def normalize_free_url(url):
-    """Use TLS on the exact origin verified in the free-track live audit."""
+    """Use TLS only on exact origins verified in free-track live audits."""
     if not isinstance(url, str) or len(url) > 4096 or any(c.isspace() for c in url):
         return None
     if approved(url):
         return url
     try:
         p = urlsplit(url)
-        if (p.scheme != "http" or p.hostname != "m10.music.126.net"
+        if (p.scheme != "http" or p.hostname not in VERIFIED_HTTP_ORIGINS
                 or p.username or p.password or p.fragment
                 or p.port not in (None, 80) or not p.path.startswith("/")):
             return None
@@ -104,7 +107,8 @@ def resolve_wy(source_id, quality, request=request_song, verify=probe, budget=1.
             return {"status": "no_match"}
         url, size, duration = normalize_free_url(row.get("url")), row.get("size"), row.get("time")
         if (not isinstance(url, str) or not approved(url)
-                or "freeTrialInfo" not in row or row.get("br") != 128000
+                or "freeTrialInfo" not in row or type(row.get("br")) is not int
+                or abs(row["br"] - STANDARD_BITRATE) > BITRATE_TOLERANCE
                 or row.get("type") != "mp3" or type(size) is not int
                 or type(duration) is not int or not 1000 <= duration <= 7200000
                 or not 112000 <= size * 8000 / duration <= 144000):
