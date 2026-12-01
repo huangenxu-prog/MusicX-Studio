@@ -1,7 +1,7 @@
 """No internet, accounts or audio downloads: deterministic protocol fixtures."""
 import unittest
 from .coda_qq import resolve_qq, RPC, _candidates
-from .coda_worker import dispatch
+from .coda_worker import dispatch, WorkerPolicy
 
 
 class QQPilotTests(unittest.TestCase):
@@ -88,6 +88,75 @@ class QQPilotTests(unittest.TestCase):
                            "quality": "128k"}, lambda *_: {"status": "denied"})
         self.assertEqual(result, {"version": 1, "platform": "tx", "source_id": "SONG",
                                   "status": "denied"})
+
+
+class WorkerPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 100
+        self.policy = WorkerPolicy(clock=lambda: self.now, capacity=2)
+        self.calls = 0
+        self.status = "ok"
+
+    def request(self, sid="123", platform="wy"):
+        return dict(version=1, platform=platform, source_id=sid, quality="128k")
+
+    def call(self, request):
+        self.calls += 1
+        result = dict(request, status=self.status)
+        if self.status == "ok":
+            result.update(url="https://audio.example.org/sample.mp3",
+                          expires_in=30, public_full_track_verified=True)
+        return result
+
+    def test_short_cache_and_countdown(self):
+        req = self.request()
+        self.assertEqual(self.policy.resolve(req, self.call)["status"], "ok")
+        self.now += 3
+        self.assertEqual(self.policy.resolve(req, self.call)["expires_in"], 26)
+        self.assertEqual(self.calls, 1)
+        self.now += 5
+        self.policy.resolve(req, self.call)
+        self.assertEqual(self.calls, 2)
+
+    def test_no_cache_denial_or_missing_verification(self):
+        req = self.request()
+        self.status = "denied"
+        for _ in range(5):
+            self.assertEqual(self.policy.resolve(req, self.call)["status"], "denied")
+        self.assertEqual(self.calls, 5)
+        self.status = "ok"
+        def unverified(r):
+            result = self.call(r)
+            result.pop("public_full_track_verified")
+            return result
+        self.policy.resolve(req, unverified)
+        self.policy.resolve(req, unverified)
+        self.assertEqual(self.calls, 7)
+
+    def test_bounded_cache(self):
+        for sid in ("123", "124", "125"):
+            self.policy.resolve(self.request(sid), self.call)
+        self.assertEqual(len(self.policy.cache), 2)
+        self.policy.resolve(self.request("123"), self.call)
+        self.assertEqual(self.calls, 4)
+
+    def test_platform_circuit_and_recovery(self):
+        self.policy.resolve(self.request(), self.call)
+        self.status = "timeout"
+        for _ in range(3):
+            self.policy.resolve(self.request("124"), self.call)
+        self.assertEqual(self.policy.resolve(self.request(), self.call)["status"], "error")
+        self.assertEqual(self.calls, 4)
+        self.status = "ok"
+        self.assertEqual(self.policy.resolve(self.request("ABC", "tx"), self.call)["status"], "ok")
+        self.now += 10
+        self.assertEqual(self.policy.resolve(self.request(), self.call)["status"], "ok")
+        self.assertEqual(self.calls, 6)
+
+    def test_quality_and_platform_key_separation(self):
+        self.policy.resolve(self.request(), self.call)
+        self.policy.resolve(self.request("123", "tx"), self.call)
+        self.assertEqual(self.calls, 2)
 
 
 if __name__ == "__main__":
