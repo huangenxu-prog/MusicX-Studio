@@ -5,13 +5,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 No account credentials, profile switching, previews or paid playback.
 """
 import hashlib
+import errno
+import logging
+import socket
 import json
 import re
 import subprocess
 from time import monotonic
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, build_opener, ProxyHandler
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from .coda_qq import NoRedirect, MAX_JSON
 
 PATH = "/api/song/enhance/player/url/v1"
@@ -19,6 +22,8 @@ ENDPOINT = "https://interface.music.163.com/eapi/song/enhance/player/url/v1"
 VERIFIED_HTTP_ORIGINS = frozenset(("m10.music.126.net", "m701.music.126.net", "m801.music.126.net"))
 STANDARD_BITRATE = 128000
 BITRATE_TOLERANCE = 128
+LOG = logging.getLogger(__name__)
+MIN_RETRY_BUDGET = 0.25
 
 
 def encode_request(source_id, timeout):
@@ -85,15 +90,65 @@ def probe(url, timeout):
                 "type": r.headers.get_content_type()}
 
 
+def transient_network_error(error):
+    if isinstance(error, HTTPError):
+        return error.code in (502, 503, 504)
+    reason = error.reason if isinstance(error, URLError) else error
+    if isinstance(reason, socket.gaierror):
+        return reason.errno == socket.EAI_AGAIN
+    if isinstance(reason, TimeoutError):
+        return True
+    return isinstance(reason, OSError) and reason.errno in (
+        errno.ECONNRESET, errno.ECONNABORTED, errno.ETIMEDOUT, errno.EPIPE)
+
+
+def failure_kind(error):
+    if isinstance(error, HTTPError):
+        return "http_" + str(error.code)
+    reason = error.reason if isinstance(error, URLError) else error
+    if isinstance(reason, (TimeoutError, subprocess.TimeoutExpired)):
+        return "timeout"
+    if isinstance(reason, socket.gaierror):
+        return "dns"
+    if transient_network_error(error):
+        return "transient_connection"
+    if isinstance(error, OSError):
+        return "network_or_os"
+    if isinstance(error, subprocess.CalledProcessError):
+        return "crypto_process"
+    return "invalid_response"
+
+
 def resolve_wy(source_id, quality, request=request_song, verify=probe, budget=1.8):
     if quality != "128k" or not re.fullmatch(r"[1-9][0-9]{0,18}", source_id):
         return {"status": "no_match"}
     started = monotonic()
+    deadline = started + budget
+    stage = "api"
+    retried = False
+
+    def call(fn, value):
+        nonlocal retried
+        while True:
+            left = deadline - monotonic()
+            if left <= 0:
+                raise TimeoutError()
+            try:
+                return fn(value, left)
+            except OSError as error:
+                if (retried or not transient_network_error(error)
+                        or deadline - monotonic() < MIN_RETRY_BUDGET):
+                    raise
+                retried = True
+                LOG.warning("coda_wy stage=%s event=retry reason=%s", stage, failure_kind(error))
+
     try:
-        data = request(source_id, budget)
+        data = call(request, source_id)
+        stage = "api_metadata"
         if data.get("code") in (401, 403):
             return {"status": "denied"}
         if data.get("code") != 200:
+            LOG.warning("coda_wy stage=%s event=failed reason=upstream_status", stage)
             return {"status": "error"}
         rows = data.get("data") or []
         if len(rows) != 1 or str(rows[0].get("id")) != source_id:
@@ -119,17 +174,26 @@ def resolve_wy(source_id, quality, request=request_song, verify=probe, budget=1.
         left = budget - (monotonic() - started)
         if left <= 0:
             return {"status": "timeout"}
-        header = verify(url, left)
+        stage = "cdn_head"
+        header = call(verify, url)
+        stage = "cdn_metadata"
         if header.get("size") != size or header.get("type") not in ("audio/mpeg", "audio/mp3"):
+            LOG.warning("coda_wy stage=%s event=failed reason=header_mismatch", stage)
             return {"status": "no_match"}
+        if monotonic() >= deadline:
+            raise TimeoutError()
         ttl = min(30, expiry - 15 - int(monotonic() - started))
         if ttl <= 0:
             return {"status": "no_match"}
         return {"status": "ok", "url": url, "quality": "128k", "expires_in": ttl,
                 "public_full_track_verified": True}
-    except (TimeoutError, subprocess.TimeoutExpired):
+    except (TimeoutError, subprocess.TimeoutExpired) as error:
+        LOG.warning("coda_wy stage=%s event=failed reason=%s", stage, failure_kind(error))
         return {"status": "timeout"}
     except HTTPError as error:
+        LOG.warning("coda_wy stage=%s event=failed reason=%s", stage, failure_kind(error))
         return {"status": "denied" if error.code in (401, 403) else "error"}
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError):
-        return {"status": "error"}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.CalledProcessError) as error:
+        kind = failure_kind(error)
+        LOG.warning("coda_wy stage=%s event=failed reason=%s", stage, kind)
+        return {"status": "timeout" if kind == "timeout" else "error"}

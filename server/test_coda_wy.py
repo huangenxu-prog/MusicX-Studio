@@ -2,6 +2,9 @@ import unittest
 import tempfile
 import threading
 import socketserver
+from urllib.error import HTTPError, URLError
+from unittest.mock import patch
+import ssl
 from pathlib import Path
 from .coda_engine import CodaEngine
 from .engine_contract import Track, Status
@@ -57,6 +60,70 @@ class WyTests(unittest.TestCase):
         for change in ({"id": 124}, {"br": 320000}, {"size": 10000},
                        {"url": "https://example.org/file.mp3"}, {"expi": 5}):
             self.assertEqual(self.resolve(**change)["status"], "no_match")
+
+    def test_one_transient_retry_shared_across_stages(self):
+        row = dict(id=123, code=200, fee=0, freeTrialInfo=None, br=128000,
+                   type="mp3", size=1600000, time=100000, expi=60,
+                   url="https://m1.music.126.net/sample.mp3?private=secret")
+        calls = []
+        def request(*args):
+            calls.append("api")
+            if len(calls) == 1:
+                raise HTTPError(row["url"], 503, "private", {}, None)
+            return {"code": 200, "data": [row]}
+        def verify(*args):
+            calls.append("cdn")
+            raise HTTPError(row["url"], 502, "private", {}, None)
+        with self.assertLogs("server.coda_wy", level="WARNING") as logs:
+            result = resolve_wy("123", "128k", request, verify)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(calls, ["api", "api", "cdn"])
+        self.assertIn("stage=api event=retry reason=http_503", logs.output[0])
+        self.assertIn("stage=cdn_head event=failed reason=http_502", logs.output[-1])
+        self.assertNotIn("secret", " ".join(logs.output))
+
+    def test_retry_recovers_on_same_stage(self):
+        row = dict(id=123, code=200, fee=0, freeTrialInfo=None, br=128000,
+                   type="mp3", size=1600000, time=100000, expi=60,
+                   url="https://m1.music.126.net/sample.mp3")
+        calls = []
+        def verify(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise HTTPError(row["url"], 504, "", {}, None)
+            return {"size": 1600000, "type": "audio/mpeg"}
+        with self.assertLogs("server.coda_wy", level="WARNING"):
+            result = resolve_wy("123", "128k", lambda *_: {"code": 200, "data": [row]}, verify)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][0], calls[1][0])
+        self.assertLessEqual(calls[1][1], calls[0][1])
+
+    def test_no_retry_auth_rate_limit_or_tls(self):
+        for error, status in (
+            (HTTPError("https://example.org/", 403, "", {}, None), "denied"),
+            (HTTPError("https://example.org/", 429, "", {}, None), "error"),
+            (URLError(ssl.SSLCertVerificationError("private")), "error"),
+        ):
+            calls = []
+            def request(*args):
+                calls.append(1)
+                raise error
+            with self.assertLogs("server.coda_wy", level="WARNING"):
+                result = resolve_wy("123", "128k", request)
+            self.assertEqual(result["status"], status)
+            self.assertEqual(len(calls), 1)
+
+    def test_no_retry_without_time_budget(self):
+        calls = []
+        def request(*args):
+            calls.append(1)
+            raise TimeoutError()
+        with patch("server.coda_wy.monotonic", side_effect=[0, 0, 1.7]):
+            with self.assertLogs("server.coda_wy", level="WARNING"):
+                result = resolve_wy("123", "128k", request, budget=1.8)
+        self.assertEqual(result["status"], "timeout")
+        self.assertEqual(len(calls), 1)
 
     def test_encrypt(self):
         result = encode_request("123", 2)

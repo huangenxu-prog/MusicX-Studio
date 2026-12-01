@@ -30,3 +30,6 @@ Serial worker retained, pending socket queue requested at 4. Memory-only LRU up 
 
 ## Eighth revision: two additional verified NetEase origins
 Free candidate samples 2626124368 and 1986498195 yielded exact HTTPS HEAD size and audio/mpeg matches on m801.music.126.net and m701.music.126.net. Add only those exact origins to HTTP-to-HTTPS normalization. Allow integer nominal bitrate 128000 +/- 128 bps (0.1% pilot tolerance), while retaining existing measured size/duration, exact identity, fee=0, trial and expiry checks. This is transport compatibility, not an entitlement change. Actual device playback and broad coverage remain unverified.
+
+## Ninth revision: NetEase transient diagnostics
+Add fixed, URL-free warning events for API/HEAD failure stages and header mismatch. Retry the same read-only operation at most once across the entire resolution, only for HTTP 502/503/504, temporary DNS or selected transient connection failures/timeouts, and only with at least 250 ms remaining in the existing 1.8 s cooperative budget. No retry on permission denial, rate limits, certificate errors or validation mismatch. No changes to QQ, cache, rights gates or production. Python socket/DNS calls are not a hard wall-clock deadline; live fault recovery remains to be measured.
