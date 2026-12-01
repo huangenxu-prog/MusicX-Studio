@@ -20,18 +20,38 @@ class StandbyTests(unittest.TestCase):
         self.assertEqual(result["engines"][1]["transport"], "not_checked")
 
     def test_enabled_health_only_cached(self):
-        with patch.dict(os.environ, {"STUDIO_ENGINE_HEALTH_CHECKS":"1", "STUDIO_LX_PLAYBACK":"1"}, clear=True), patch.object(m, "probe", side_effect=["unavailable","reachable"]) as p:
+        with patch.dict(os.environ, {"STUDIO_ENGINE_HEALTH_CHECKS":"1", "STUDIO_LX_PLAYBACK":"1"}, clear=True), patch.object(m, "probe", return_value="unavailable") as p, patch.object(m, "standby_service_state", return_value="active") as service:
             first = m.status()
             self.assertEqual(first, m.status())
-        self.assertEqual(p.call_count, 2)
+        p.assert_called_once_with("/run/musicxstudio-lx/resolve.sock")
+        service.assert_called_once()
         self.assertEqual(first["mode"], "primary_only")
+        self.assertEqual(first["engines"][1]["service_state"], "active")
+        self.assertEqual(first["engines"][1]["transport"], "not_checked")
         self.assertFalse(first["automatic_failover"])
         self.assertFalse(first["engines"][1]["playback_enabled"])
 
     def test_cache_expires(self):
-        with patch.dict(os.environ, {"STUDIO_ENGINE_HEALTH_CHECKS":"1"}, clear=True), patch.object(m, "monotonic", side_effect=[0,0,16,16]), patch.object(m, "probe", side_effect=["unavailable","reachable"]):
-            self.assertEqual(m.status()["engines"][1]["transport"], "unavailable")
-            self.assertEqual(m.status()["engines"][1]["transport"], "reachable")
+        with patch.dict(os.environ, {"STUDIO_ENGINE_HEALTH_CHECKS":"1"}, clear=True), patch.object(m, "monotonic", side_effect=[0,0,16,16]), patch.object(m, "standby_service_state", side_effect=["failed","active"]):
+            self.assertEqual(m.status()["engines"][1]["service_state"], "failed")
+            self.assertEqual(m.status()["engines"][1]["service_state"], "active")
+
+    def test_standby_status_fixed_read_only_command(self):
+        from subprocess import CompletedProcess
+        with patch.object(m.subprocess, "run", return_value=CompletedProcess([],0,"active\n","")) as run:
+            self.assertEqual(m.standby_service_state(), "active")
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], ["/usr/bin/systemctl","show","--no-pager","--property=ActiveState","--value","musicxstudio-coda.service"])
+        self.assertEqual(kwargs["timeout"], 0.5)
+        self.assertFalse(kwargs.get("shell", False))
+
+    def test_standby_state_unknown_on_error(self):
+        from subprocess import CompletedProcess, TimeoutExpired
+        for outcome in [CompletedProcess([],1,"active\n",""),CompletedProcess([],0,"unexpected\n",""),TimeoutExpired([],0.5),PermissionError()]:
+            with patch.object(m.subprocess,"run") as run:
+                if isinstance(outcome,Exception):run.side_effect=outcome
+                else:run.return_value=outcome
+                self.assertEqual(m.standby_service_state(),"unknown")
 
     def test_probe_never_writes(self):
         conn = MagicMock()
