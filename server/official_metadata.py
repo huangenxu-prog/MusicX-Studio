@@ -68,13 +68,7 @@ def list_rows(data):
     return rows
 
 def search(source, keyword, page=1, limit=50):
-    rows=list_rows(request("musicSearch",source,name=keyword,page=page,limit=limit))
-    out=[]
-    for row in rows:
-        try: out.append(song(source,row))
-        except (ValueError,KeyError,TypeError,AttributeError): continue
-        if len(out)>=limit:break
-    return out
+    return [song(source,r) for r in list_rows(request("musicSearch",source,name=keyword,page=page,limit=limit))][:limit]
 
 def playlist_search(source, keyword, limit=50):
     rows=list_rows(request("songlistSearch",source,keyword=keyword,page=1,limit=limit))
