@@ -36,3 +36,6 @@ Add fixed, URL-free warning events for API/HEAD failure stages and header mismat
 
 ## QQ metadata audit
 The pinned upstream QQMusicAPI.swift documents VIP empty responses and possible data-center restrictions. Its search fee mapping defaults absent values to zero; that is not sufficient evidence for anonymous playback. Keep existing strict eligibility checks. Run `python3 -m server.coda_qq_audit --catalog /var/lib/musicxstudio/studio.db --limit 60` for seeded read-only catalog sampling and reason counts. No vkey or CDN calls, no production changes. Stop on authentication or rate-limit HTTP failures or three consecutive upstream failures. Candidate labels are metadata only.
+
+## Tenth runtime revision: QQ returned-path canonicalization
+Live free-candidate metadata for 000nSCa605NbUF showed matching requested songmid and filename but a returned single-MID relative MP3 path. Pinned Coda upstream recognizes both filename forms. Accept that exact returned relative path only when the independently checked media_mid equals songmid, after successful response and existing free-track/trial checks. No additional vkey requests, URL path or query rewriting, alternative identity, or paid-track handling. Existing CDN allowlist and HEAD size/MIME verification remain mandatory. Live HEAD and playback remain unverified.

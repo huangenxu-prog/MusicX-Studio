@@ -165,7 +165,17 @@ def resolve_qq(source_id, quality, transport=_transport, budget=1.8):
             return {"status": "denied"}
         if info.get("freeTrialInfo") or info.get("trial") or info.get("isTrial"):
             return {"status": "denied"}
-        for url in _candidates(path, data.get("sip") or [], filename):
+        # The successful response echoes the exact requested filename, but
+        # may return a canonical single-MID relative path when both IDs agree.
+        # Accept only the actual returned path; never rewrite it or issue a
+        # second vkey request. All entitlement and HEAD checks still apply.
+        path_filename = filename
+        parsed_path = urlsplit(path)
+        if media == source_id and not parsed_path.scheme and not parsed_path.netloc:
+            canonical = "M500" + source_id + ".mp3"
+            if parsed_path.path in (canonical, "/" + canonical):
+                path_filename = canonical
+        for url in _candidates(path, data.get("sip") or [], path_filename):
             try:
                 header = call("HEAD", url)
             except HTTPError as error:

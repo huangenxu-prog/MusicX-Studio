@@ -1,28 +1,32 @@
 """No internet, accounts or audio downloads: deterministic protocol fixtures."""
 import unittest
+from urllib.error import HTTPError
 from .coda_qq import resolve_qq, RPC, _candidates
 from .coda_worker import dispatch, WorkerPolicy
 
 
 class QQPilotTests(unittest.TestCase):
     def fixture(self, *, pay=0, result=0, size=1600000, host="isure.stream.qqmusic.qq.com",
-                returned_id="SONG", length=1600000, missing_pay=False, month=0):
+                returned_id="SONG", length=1600000, missing_pay=False, month=0,
+                media="MEDIA", path=None, head_error=None):
         calls = []
-        name = "M500SONGMEDIA.mp3"
+        name = "M500SONG" + media + ".mp3"
 
         def transport(method, url, payload, timeout):
             calls.append((method, url))
             if method == "POST":
                 return {"code": 0, "songinfo": {"code": 0, "data": {"track_info": {
                     "mid": "SONG", "interval": 100, "pay": {} if missing_pay else {"pay_play": pay, "pay_month": month, "price_track": 0, "price_album": 0},
-                    "file": {"media_mid": "MEDIA", "size_128mp3": size}}}}}
+                    "file": {"media_mid": media, "size_128mp3": size}}}}}
             if method == "GET":
                 self.assertEqual(url, RPC)
                 self.assertEqual(payload["req_0"]["param"]["filename"], [name])
                 return {"code": 0, "req_0": {"code": 0, "data": {
                     "sip": ["https://" + host + "/"],
                     "midurlinfo": [{"songmid": returned_id, "filename": name,
-                                    "result": result, "purl": name + "?fixture=1"}]}}}
+                                    "result": result, "purl": (name if path is None else path) + "?fixture=1"}]}}}
+            if head_error is not None:
+                raise HTTPError(url, head_error, "", {}, None)
             return {"size": length, "type": "audio/mpeg"}
 
         return transport, calls
@@ -33,6 +37,35 @@ class QQPilotTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertTrue(result["public_full_track_verified"])
         self.assertEqual([x[0] for x in calls], ["POST", "GET", "HEAD"])
+
+    def test_canonical_single_mid_return(self):
+        transport, calls = self.fixture(media="SONG", path="M500SONG.mp3")
+        result = resolve_qq("SONG", "128k", transport)
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(result["url"].endswith("/M500SONG.mp3?fixture=1"))
+        self.assertEqual([x[0] for x in calls], ["POST", "GET", "HEAD"])
+
+    def test_canonical_path_rejects_different_ids_and_paths(self):
+        for options in (
+            {"media": "MEDIA", "path": "M500SONG.mp3"},
+            {"media": "SONG", "path": "M500OTHER.mp3"},
+            {"media": "SONG", "path": "../M500SONG.mp3"},
+            {"media": "SONG", "path": "https://example.org/M500SONG.mp3"},
+        ):
+            transport, calls = self.fixture(**options)
+            self.assertEqual(resolve_qq("SONG", "128k", transport)["status"], "no_match")
+            self.assertEqual(len(calls), 2)
+
+    def test_canonical_path_retains_all_gates(self):
+        for options, status, count in (
+            ({"pay": 1}, "denied", 1),
+            ({"result": 104003}, "denied", 2),
+            ({"head_error": 403}, "denied", 3),
+            ({"length": 100}, "no_match", 3),
+        ):
+            transport, calls = self.fixture(media="SONG", path="M500SONG.mp3", **options)
+            self.assertEqual(resolve_qq("SONG", "128k", transport)["status"], status)
+            self.assertEqual(len(calls), count)
 
     def test_paid_track_stops_before_vkey(self):
         transport, calls = self.fixture(pay=1)
