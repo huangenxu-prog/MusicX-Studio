@@ -6,20 +6,21 @@ import re
 import socketserver
 import stat
 from .coda_qq import resolve_qq
+from .coda_wy import resolve_wy
 
 MAX_REQUEST = 8192
 
 
-def dispatch(request, resolver=resolve_qq):
+def dispatch(request, resolver=resolve_qq, wy_resolver=resolve_wy):
     response = {"version": 1, "status": "error"}
     if not isinstance(request, dict) or request.get("version") != 1:
         return response
     platform, source_id, quality = (request.get(k) for k in ("platform", "source_id", "quality"))
     if not isinstance(source_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", source_id):
         return response
-    if platform != "tx" or quality != "128k":
+    if platform not in ("tx", "wy") or quality != "128k":
         return {"version": 1, "status": "no_match"}
-    result = resolver(source_id, quality)
+    result = (resolver if platform == 'tx' else wy_resolver)(source_id, quality)
     return dict(result, version=1, platform=platform, source_id=source_id)
 
 

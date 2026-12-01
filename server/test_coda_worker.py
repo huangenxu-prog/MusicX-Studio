@@ -60,7 +60,7 @@ class QQPilotTests(unittest.TestCase):
         self.assertEqual(resolve_qq("SONG", "128k", transport)["status"], "no_match")
 
     def test_worker_rejects_other_platform_and_quality(self):
-        for platform, quality in (("wy", "128k"), ("tx", "flac")):
+        for platform, quality in (("kw", "128k"), ("tx", "flac")):
             result = dispatch({"version": 1, "platform": platform, "source_id": "SONG",
                                "quality": quality}, lambda *_: self.fail("unexpected resolve"))
             self.assertEqual(result["status"], "no_match")
