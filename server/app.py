@@ -363,3 +363,52 @@ async def source_import_js(req:Request):
         return source_store().import_inventory(backup,retain_scripts=True)
     except (ValueError,TypeError,UnicodeError):
         raise HTTPException(422,"脚本格式无效") from None
+
+
+def web_source_fields(name, values):
+    name=name.strip()
+    if not name or len(name)>256 or len(values)>4 or any(p not in ("wy","tx","kg","kw") for p in values):
+        raise HTTPException(422,"名称或平台无效")
+    return name,sorted(set(values))
+
+@app.post("/admin/sources/stage",dependencies=[Depends(admin)])
+async def source_stage(req:Request,name:str,platforms:str=""):
+    name,proposed=web_source_fields(name,platforms.split(",") if platforms else [])
+    raw=bytearray()
+    async for chunk in req.stream():
+        if len(raw)+len(chunk)>1024*1024:
+            raise HTTPException(413,"脚本文件过大")
+        raw.extend(chunk)
+    try:
+        return source_store().stage_web(name,bytes(raw),proposed)
+    except FileExistsError:
+        raise HTTPException(409,"音源已入库") from None
+    except (ValueError,TypeError,UnicodeError,IndexError):
+        raise HTTPException(422,"脚本格式无效") from None
+
+class WebSourceEdit(BaseModel):
+    name:str
+    platforms:list[str]=Field(default_factory=list)
+
+@app.post("/admin/sources/draft/{fingerprint}",dependencies=[Depends(admin)])
+def source_edit(fingerprint:str,data:WebSourceEdit):
+    if not re.fullmatch(r"[0-9a-f]{64}",fingerprint):
+        raise HTTPException(422,"音源编号无效")
+    name,proposed=web_source_fields(data.name,data.platforms)
+    try:
+        return source_store().edit_web(fingerprint,name,proposed)
+    except KeyError:
+        raise HTTPException(404,"音源不存在") from None
+    except PermissionError:
+        raise HTTPException(409,"仅可编辑未审核网页草稿") from None
+
+@app.post("/admin/sources/draft/{fingerprint}/delete",dependencies=[Depends(admin)])
+def source_delete(fingerprint:str):
+    if not re.fullmatch(r"[0-9a-f]{64}",fingerprint):
+        raise HTTPException(422,"音源编号无效")
+    try:
+        return source_store().edit_web(fingerprint,"",[],delete=True)
+    except KeyError:
+        raise HTTPException(404,"音源不存在") from None
+    except PermissionError:
+        raise HTTPException(409,"仅可删除未审核网页草稿") from None

@@ -87,3 +87,44 @@ class PrivateSourceStore:
                     "builtin_preferences":[json.loads(r[0]) for r in db.execute("SELECT metadata FROM preference ORDER BY id")]}
         finally:
             db.close()
+
+
+    def stage_web(self, name, body, proposed):
+        # Empty requested_platforms keeps drafts out of the existing audit.
+        raw=json.dumps({"imported":[{"name":name,"script":body.decode("utf-8"),"platforms":[]}]}).encode()
+        meta=dict(inspect_backup(raw).imported[0])
+        meta.update(web_staged=True,proposed_platforms=proposed)
+        fp=meta["fingerprint"]
+        db=self._connect()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT 1 FROM source WHERE fingerprint=?",(fp,)).fetchone():
+                    raise FileExistsError()
+                db.execute("INSERT INTO source VALUES (?,?)",(fp,json.dumps(meta,ensure_ascii=False)))
+                db.execute("INSERT INTO script VALUES (?,?)",(fp,body))
+            return meta
+        finally:
+            db.close()
+
+    def edit_web(self, fp, name, proposed, delete=False):
+        db=self._connect()
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                row=db.execute("SELECT metadata FROM source WHERE fingerprint=?",(fp,)).fetchone()
+                if not row:
+                    raise KeyError(fp)
+                meta=json.loads(row[0])
+                if (meta.get("web_staged") is not True or meta.get("review_required") is not True
+                    or meta.get("requested_platforms") or meta.get("requested_enabled") or meta.get("enabled")):
+                    raise PermissionError("not an inert web draft")
+                if delete:
+                    db.execute("DELETE FROM script WHERE fingerprint=?",(fp,))
+                    db.execute("DELETE FROM source WHERE fingerprint=?",(fp,))
+                    return {"deleted":True}
+                meta.update(name=name,proposed_platforms=proposed)
+                db.execute("UPDATE source SET metadata=? WHERE fingerprint=?",(json.dumps(meta,ensure_ascii=False),fp))
+                return meta
+        finally:
+            db.close()

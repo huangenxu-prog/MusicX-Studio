@@ -78,20 +78,53 @@ action('refresh',async()=>{await load();message('状态已刷新');});
 action('rollback',async()=>{if($('versions').value&&confirm('恢复所选版本的内容和栏目设置？')){await api('rollback/'+$('versions').value,{});await load();message('已回滚');}});
 load().catch(e=>message(e.message));
 
+
+function platformBoxes(parent,selected=[]){
+ const boxes=[];for(const [k,v] of Object.entries(platforms)){
+ const l=node('label'),b=node('input');b.type='checkbox';b.value=k;b.checked=selected.includes(k);l.append(b,document.createTextNode(v));parent.append(l);boxes.push(b);}
+ return ()=>boxes.filter(b=>b.checked).map(b=>b.value);
+}
+const proposed=platformBoxes($('sourcePlatforms'));
+$('sourceFile').onchange=()=>{if(!$('sourceName').value&&$('sourceFile').files[0])$('sourceName').value=$('sourceFile').files[0].name.replace(/\.js$/i,'').slice(0,256);};
 async function loadSources(){
- const data=await api('sources');
- const rows=$('sourceRows'),builtins=$('builtinRows');rows.replaceChildren();builtins.replaceChildren();
- for(const x of data.imported){const row=node('div',undefined,'line'),body=node('div');body.append(node('strong',x.name),node('small',' · '+(x.requested_platforms.map(p=>platforms[p]||p).join(' / ')||'待识别')));row.append(body,node('small','待接入'));rows.append(row);}
- for(const x of data.builtin_preferences){const row=node('div',undefined,'line');row.append(node('span',x.id),node('small','缺少脚本'));builtins.append(row);}
+ const data=await api('sources'),rows=$('sourceRows'),builtins=$('builtinRows');
+ rows.replaceChildren();builtins.replaceChildren();
+ for(const x of data.imported){
+ const body=node('div',undefined,'stack');body.style.padding='14px 0';body.style.borderBottom='1px solid var(--line)';
+ body.append(node('strong',x.name),node('small','指纹 '+x.fingerprint.slice(0,12)));
+ const draft=x.web_staged===true&&x.review_required===true&&!(x.requested_platforms||[]).length&&!x.requested_enabled&&!x.enabled;
+ if(draft){
+ body.append(node('small','待审核 · 未执行'));
+ const name=node('input');name.value=x.name;name.maxLength=256;name.setAttribute('aria-label','音源名称');body.append(name);
+ const group=node('div',undefined,'pair'),read=platformBoxes(group,x.proposed_platforms||[]);body.append(group);
+ const controls=node('div',undefined,'pair'),save=node('button','保存配置'),del=node('button','删除草稿','danger');
+ const run=async fn=>{if(busy)return;busy=true;save.disabled=del.disabled=true;try{await fn();await loadSources();}catch(e){message(e.message);}finally{busy=false;save.disabled=del.disabled=false;}};
+ save.onclick=()=>run(async()=>{await api('sources/draft/'+x.fingerprint,{name:name.value,platforms:read()});message('草稿已保存，未启用');});
+ del.onclick=()=>{if(confirm('删除此未审核草稿？'))run(async()=>{await api('sources/draft/'+x.fingerprint+'/delete',{});message('草稿已删除');});};
+ controls.append(save,del);body.append(controls);
+ }else body.append(node('small','库存配置：'+((x.requested_platforms||[]).map(p=>platforms[p]||p).join(' / ')||'未登记')),node('small','运行状态未核实 · 保留原配置'));
+ rows.append(body);
+ }
+ for(const x of data.builtin_preferences){const r=node('div',undefined,'line');r.append(node('span',x.id),node('small',(x.requested_platforms||[]).map(p=>platforms[p]||p).join(' / ')||'未登记'));builtins.append(r);}
  if(!data.imported.length)rows.append(node('p','尚无导入音源','muted'));
  if(!data.builtin_preferences.length)builtins.append(node('p','尚无内置配置','muted'));
+ const engines=$('engineRows');engines.replaceChildren();
+ try{const s=await api('engines');for(const e of s.engines){const r=node('div',undefined,'line'),t=node('div');t.append(node('strong',e.name==='native_lx'?'Native + LX':'Coda'),node('small',e.role==='primary'?'主引擎':'备用引擎'));const states={reachable:'Socket 可达',unavailable:'Socket 不可达',active:'进程运行中',inactive:'进程停止',failed:'进程异常',not_checked:'未检查',unknown:'未知'};r.append(t,node('small',(states[e.service_state||e.transport]||'未知')+(e.playback_enabled===false?' · 未接入播放':'')));engines.append(r);}}catch(e){engines.append(node('p','引擎状态读取失败','bad'));}
 }
 action('sourceRefresh',loadSources);
 action('sourceImport',async()=>{
- const file=$('sourceFile').files[0];if(!file)throw Error('请选择 JS 或 JSON 文件');
- const js=file.name.toLowerCase().endsWith('.js');if(!js&&!file.name.toLowerCase().endsWith('.json'))throw Error('文件格式不支持');
- if(file.size>(js?1048576:8388608))throw Error('文件过大');
- const r=await fetch('/admin/sources/'+(js?'import-js':'import'),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Studio-Request':'1'},body:file});
+ const f=$('sourceFile').files[0],name=$('sourceName').value.trim();
+ if(!f||!f.name.toLowerCase().endsWith('.js')||!name)throw Error('请选择 JS 文件并填写名称');
+ if(f.size>1048576)throw Error('文件过大');
+ const q=new URLSearchParams({name,platforms:proposed().join(',')});
+ const r=await fetch('/admin/sources/stage?'+q,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Studio-Request':'1'},body:f});
+ if(!r.ok)throw Error((await r.text()).slice(0,250));
+ $('sourceFile').value='';$('sourceName').value='';await loadSources();message('音源草稿已保存，未执行');
+});
+action('backupImport',async()=>{
+ const f=$('backupFile').files[0];if(!f||!f.name.toLowerCase().endsWith('.json')||f.size>8388608)throw Error('请选择不超过8MB的 JSON 备份');
+ if(!confirm('导入可信旧备份？可能改变库存平台偏好。'))return;
+ const r=await fetch('/admin/sources/import',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Studio-Request':'1'},body:f});
  if(!r.ok)throw Error('导入失败 HTTP '+r.status);
- $('sourceFile').value='';await loadSources();message('音源已保存，等待引擎接入');
+ $('backupFile').value='';await loadSources();message('备份已入库，运行状态未核实');
 });
