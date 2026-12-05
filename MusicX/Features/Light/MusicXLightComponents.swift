@@ -218,7 +218,7 @@ struct MXStudioHomeSongs: View {
                 Text("暂无可展示的歌曲").font(.system(size: 13)).foregroundStyle(.secondary)
                     .frame(width: width * 2, height: 70, alignment: .leading)
             } else {
-                ForEach(songs.prefix(24)) { track in
+                ForEach(songs) { track in
                     Button { onSong(track.id) } label: {
                         MXStudioEditorialTile(title: track.title, subtitle: track.artist, width: width) {
                             MXStudioRemoteCover(url: track.artworkURL, song: track.song)

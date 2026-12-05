@@ -17,12 +17,20 @@ from .providers import collect
 from .detail import fill
 
 
-def tick(db):
-    now=int(time.time())
+def collection_intervals(db):
+    # Visible drafts are prefetched for preview; hidden-only feeds do not run.
     intervals={}
     for c in cat.configs(db,"active")+cat.configs(db,"draft"):
+        if not c["enabled"]:
+            continue
         for feed in cat.eligible(c):
             intervals[feed]=min(intervals.get(feed,720),c["hours"])
+    return intervals
+
+
+def tick(db):
+    now=int(time.time())
+    intervals=collection_intervals(db)
     def update_platform(p):
         for pair in due:
             if pair[0]!=p:

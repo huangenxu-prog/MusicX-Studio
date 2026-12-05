@@ -26,6 +26,19 @@ class StudioTest(unittest.TestCase):
         self.db=c.connect();self.addCleanup(self.db.close);c.init(self.db)
         self.client=TestClient(app);self.addCleanup(self.client.close)
 
+    def test_hidden_only_collection_excluded(self):
+        from .worker import collection_intervals
+        with self.db:
+            self.db.execute('DELETE FROM section')
+            cfg=c.defaults('new',0)
+            cfg.update(enabled=False,platforms=['wy'],hours=3)
+            self.db.execute('INSERT INTO section VALUES(?,?,?)',('new',c.dump(cfg),c.dump(cfg)))
+        self.assertEqual(collection_intervals(self.db),{})
+        cfg['enabled']=True
+        with self.db:
+            self.db.execute('UPDATE section SET draft=?',(c.dump(cfg),))
+        self.assertEqual(collection_intervals(self.db),{('wy','new'):3})
+
     def test_hot_search_last_good(self):
         from . import hot_search as h
         with patch("server.providers.request",side_effect=[

@@ -1,7 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const platforms={wy:'网易云音乐',tx:'QQ音乐',kw:'酷我音乐',kg:'酷狗音乐'};
-const labels={select:'选用',pin:'置顶',lock:'锁定',exclude:'排除'};
+const labels={select:'选用',pin:'置顶',lock:'锁定（旧版）',exclude:'排除'};
+const orderRank={pin:0,lock:1,select:2,exclude:3};
 const modes={auto:'自动',mixed:'混合',manual:'手动'};
 let state,current,items=[],choices=[],page='overview',chosen=false,dirty=false,libraryItems=[],libraryToken=0,busy=false;
 function option(el,value,label){el.add(new Option(label,value));}
@@ -33,9 +34,10 @@ function drawState(){
 }
 async function load(){state=await api('state');drawState();}
 async function openEditor(id){
- const c=state.sections.find(s=>s.id===id);if(!c)return;current=c;choices=c.choices.map(x=>({...x}));items=[];dirty=false;chosen=false;
+ const c=state.sections.find(s=>s.id===id);if(!c)return;current=c;choices=c.choices.map(x=>({...x})).sort((a,b)=>orderRank[a.state]-orderRank[b.state]);items=[];dirty=false;chosen=false;
  for(const k of ['name','position','count','hours','mode'])$(k).value=c[k];
  $('enabled').checked=c.enabled;for(const k of Object.keys(platforms))$(k).checked=c.platforms.includes(k);
+ $('sectionScope').textContent=c.type.startsWith('home_')?'发布后影响首页专题栏目。':'不同客户端版本和主题的固定入口不一定受栏目配置控制。';
  $('editorTitle').textContent=c.name;$('search').value='';$('filter').value='';message('');show('editor');render();
  const data=await api('pool/'+id);if(current!==c||page!=='editor')return;items=data;render();
 }
@@ -44,13 +46,14 @@ function visible(){return filterItems(items,$('search').value,$('filter').value)
 function setChoice(id,value){const prev=choices.find(x=>x.id===id);if(prev&&value)prev.state=value;else if(prev)choices=choices.filter(x=>x!==prev);else if(value)choices.push({id,state:value});dirty=true;}
 function songText(x){const t=node('div',undefined,'songtext');t.append(node('strong',x.title),node('small',[x.artist,x.platforms.map(p=>platforms[p]||p).join(' / ')].filter(Boolean).join(' · ')));return t;}
 function render(){
+ const automatic=$('mode').value==='auto';$('autoNotice').hidden=!automatic;$('manualTools').hidden=automatic;if(automatic)return;
  $('poolTab').setAttribute('aria-pressed',String(!chosen));$('chosenTab').setAttribute('aria-pressed',String(chosen));$('poolTools').hidden=chosen;
- const byId=new Map(items.map(x=>[x.id,x]));const result=chosen?choices.map(c=>byId.get(c.id)||{id:c.id,title:'资源暂不可用',platforms:[]}):visible();
+ const byId=new Map(items.map(x=>[x.id,x]));const result=chosen?[...choices].sort((a,b)=>orderRank[a.state]-orderRank[b.state]).map(c=>byId.get(c.id)||{id:c.id,title:'资源暂不可用',platforms:[]}):visible();
  $('countLabel').textContent=result.length+' 项 · 已编排 '+choices.length+' 项';const rows=$('rows');rows.replaceChildren();
  if(!result.length){rows.append(node('p',chosen?'尚未手动编排内容':'暂无候选内容','muted'));return;}
  for(const x of result){
- const row=node('div',undefined,'song'),sel=node('select');row.append(songText(x));sel.setAttribute('aria-label',x.title+' 状态');option(sel,'','未选');for(const [k,v] of Object.entries(labels))option(sel,k,v);sel.value=choices.find(c=>c.id===x.id)?.state||'';sel.onchange=()=>{setChoice(x.id,sel.value);render();};row.append(sel);
- if(chosen){const order=node('div',undefined,'order');for(const [symbol,d] of [['↑',-1],['↓',1]]){const b=node('button',symbol);const i=choices.findIndex(c=>c.id===x.id);b.disabled=i+d<0||i+d>=choices.length;b.setAttribute('aria-label',symbol==='↑'?'上移':'下移');b.onclick=()=>{const j=i+d;if(j>=0&&j<choices.length){[choices[i],choices[j]]=[choices[j],choices[i]];dirty=true;render();}};order.append(b);}row.append(order);}
+ const row=node('div',undefined,'song'),sel=node('select');row.append(songText(x));sel.setAttribute('aria-label',x.title+' 状态');option(sel,'','未选');for(const [k,v] of Object.entries(labels))if(k!=='lock'||choices.find(c=>c.id===x.id)?.state==='lock')option(sel,k,v);sel.value=choices.find(c=>c.id===x.id)?.state||'';sel.onchange=()=>{setChoice(x.id,sel.value);render();};row.append(sel);
+ if(chosen){const order=node('div',undefined,'order');for(const [symbol,d] of [['↑',-1],['↓',1]]){const b=node('button',symbol);const i=choices.findIndex(c=>c.id===x.id),state=choices[i].state;const peers=choices.map((c,j)=>c.state===state?j:-1).filter(j=>j>=0);const j=peers[peers.indexOf(i)+d];b.disabled=j===undefined||state==='exclude';b.setAttribute('aria-label',symbol==='↑'?'同状态上移':'同状态下移');b.onclick=()=>{if(j!==undefined&&state!=='exclude'){[choices[i],choices[j]]=[choices[j],choices[i]];dirty=true;render();}};order.append(b);}row.append(order);}
  rows.append(row);}
 }
 async function save(){
@@ -58,13 +61,14 @@ async function save(){
  const data={choices,platforms:Object.keys(platforms).filter(k=>$(k).checked),enabled:$('enabled').checked};
  for(const k of ['name','mode'])data[k]=$(k).value;
  for(const k of ['position','count','hours']){if(!$(k).checkValidity())throw Error('请检查 '+k+' 的数值');data[k]=Number($(k).value);}
- await api('save/'+current.id,data);Object.assign(current,data);dirty=false;$('editorTitle').textContent=current.name;drawState();message('草稿已保存');
+ await api('save/'+current.id,data);Object.assign(current,data);dirty=false;$('editorTitle').textContent=current.name;drawState();message('草稿已保存；正式首页需发布后更新');
 }
 async function preview(){const sections=await api('preview');const out=$('output');out.replaceChildren();out.hidden=false;for(const s of sections){const block=node('div');block.append(node('h2',s.name+'（'+s.items.length+'）'),node('p',s.items.map(x=>x.title).join('、')||'暂无内容','muted'));out.append(block);}show('overview');}
 async function loadLibrary(){const token=++libraryToken,id=$('librarySection').value;libraryItems=[];renderLibrary();if(!id)return;const data=await api('pool/'+id);if(token!==libraryToken)return;libraryItems=data;renderLibrary();}
 function renderLibrary(){const result=filterItems(libraryItems,$('librarySearch').value,$('libraryFilter').value);$('libraryCount').textContent=result.length+' 项';$('libraryRows').replaceChildren();for(const x of result){const row=node('div',undefined,'song');row.append(songText(x));$('libraryRows').append(row);}}
 for(const [k,v] of Object.entries(platforms)){const box=node('input'),label=node('label');box.type='checkbox';box.id=k;box.onchange=()=>dirty=true;label.append(box,document.createTextNode(v));$('platforms').append(label);option($('filter'),k,v);option($('libraryFilter'),k,v);}
-for(const k of ['name','position','count','hours','mode','enabled'])$(k).oninput=()=>dirty=true;
+for(const k of ['name','position','count','hours','enabled'])$(k).oninput=()=>dirty=true;
+$('mode').onchange=()=>{dirty=true;render();};
 for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>navigate(b.dataset.page);
 $('back').onclick=()=>navigate('sections');$('poolTab').onclick=()=>{chosen=false;render();};$('chosenTab').onclick=()=>{chosen=true;render();};
 $('search').oninput=render;$('filter').onchange=render;$('librarySearch').oninput=renderLibrary;$('libraryFilter').onchange=renderLibrary;$('librarySection').onchange=()=>loadLibrary().catch(e=>message(e.message));

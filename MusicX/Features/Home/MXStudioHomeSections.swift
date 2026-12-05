@@ -119,6 +119,7 @@ struct MXStudioChartStrip: View {
 
 struct MXStudioArtistStrip: View {
     let items: [StudioItem]
+    var title = "艺人代表作"
     let onOpen: (StudioItem) -> Void
     private var uniqueArtists: [StudioItem] {
         var seen = Set<String>()
@@ -129,8 +130,8 @@ struct MXStudioArtistStrip: View {
         }
     }
     var body: some View {
-        MXStudioEditorialShelf(title: "艺人代表作") { width in
-            ForEach(uniqueArtists.prefix(24)) { artist in
+        MXStudioEditorialShelf(title: title) { width in
+            ForEach(uniqueArtists) { artist in
                 MXStudioZoomButton(coverAspect: 1, action: { onOpen(artist) }, sourceID: "home-artist-" + artist.id) {
                     MXStudioEditorialTile(title: artist.title, subtitle: "代表作品", width: width) {
                         MXStudioRemoteCover(url: artist.artworkURL, symbol: "person.fill")

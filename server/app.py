@@ -209,7 +209,7 @@ def save(key:str,draft:Draft):
         for rid in ids:
             if not db.execute("SELECT 1 FROM resource WHERE id=? AND kind=?",(rid,cat.TYPES[c["type"]][2])).fetchone():
                 raise HTTPException(422,"资源类型不符")
-        protected=sum(x["state"] in ("pin","lock") for x in data["choices"])
+        protected=sum(x["state"] in ("pin","lock") for x in data["choices"]) if data["mode"]!="auto" else 0
         if protected>data["count"]:
             raise HTTPException(422,"展示数量小于置顶和锁定条数")
         c.update(data)

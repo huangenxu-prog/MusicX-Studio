@@ -1162,17 +1162,19 @@ struct ContentView: View {
         MXStudioChartStrip(onMore: { discoveryRoute = .charts }, onChart: studioChart)
         MXStudioCoverGrid(title: "此刻心情", covers: MXStudioCover.scenes, onOpen: openStudioCover,
                           onMore: { selectedTab = .playlists }, horizontal: true)
-        MXStudioHomeSongs(title: "新歌速递",
-                          songs: Array(newTracks.prefix(24)).map { lightSong(appSong(from: $0)) },
+        if let new, !newTracks.isEmpty {
+        MXStudioHomeSongs(title: new.name,
+                          songs: newTracks.map { lightSong(appSong(from: $0)) },
                           onMore: {
-                              if let new, let server { discoveryRoute = .studio(StudioDestination(section: new, server: server)) }
+                              if let server { discoveryRoute = .studio(StudioDestination(section: new, server: server)) }
                               else { discoveryRoute = .newReleases }
                           },
                           onSong: { id in
                               if let song = newTracks.first(where: { stableSongID($0) == id }) { playCollectionTrack(song, in: newTracks) }
                           })
+        }
         if let artists, let server, !artists.items.isEmpty {
-            MXStudioArtistStrip(items: artists.items) { item in
+            MXStudioArtistStrip(items: artists.items, title: artists.name) { item in
                 discoveryRoute = .studio(StudioDestination(item: item, server: server))
             }
         }
@@ -1194,14 +1196,16 @@ struct ContentView: View {
                     })
             }
         }
-        MXStudioHomeSongs(title: "为你推荐",
-                          songs: Array(guessTracks.prefix(24)).map { lightSong(appSong(from: $0)) },
+        if let guess, !guessTracks.isEmpty {
+        MXStudioHomeSongs(title: guess.name,
+                          songs: guessTracks.map { lightSong(appSong(from: $0)) },
                           onMore: {
-                              if let guess, let server { discoveryRoute = .studio(StudioDestination(section: guess, server: server)) }
+                              if let server { discoveryRoute = .studio(StudioDestination(section: guess, server: server)) }
                           },
                           onSong: { id in
                               if let song = guessTracks.first(where: { stableSongID($0) == id }) { playCollectionTrack(song, in: guessTracks) }
                           })
+        }
     }
 
     @ViewBuilder
