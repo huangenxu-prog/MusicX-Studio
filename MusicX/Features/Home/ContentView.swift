@@ -2668,18 +2668,7 @@ struct ContentView: View {
     }
 
     private func parseLyrics(_ raw: String) -> [PlayerLyricLine] {
-        raw.components(separatedBy: .newlines).compactMap { line in
-            guard let close = line.firstIndex(of: "]"),
-                  let open = line.firstIndex(of: "[") else { return nil }
-            let stamp = String(line[line.index(after: open)..<close])
-            let parts = stamp.split(separator: ":")
-            guard parts.count == 2,
-                  let minutes = Double(parts[0]),
-                  let seconds = Double(parts[1]) else { return nil }
-            let text = String(line[line.index(after: close)...]).trimmingCharacters(in: .whitespaces)
-            guard !text.isEmpty else { return nil }
-            return PlayerLyricLine(time: minutes * 60 + seconds, text: text)
-        }.sorted { $0.time < $1.time }
+        TimedLyrics.parse(raw).map { PlayerLyricLine(time: $0.time, text: $0.text) }
     }
 
     private var playerQueueContent: some View {

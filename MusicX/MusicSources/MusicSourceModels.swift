@@ -216,3 +216,42 @@ enum MusicChartFusion {
         return output
     }
 }
+
+enum TimedLyrics {
+    struct Line: Equatable {
+        let time: TimeInterval
+        let text: String
+    }
+
+    static func parse(_ raw: String) -> [Line] {
+        let rows = raw.components(separatedBy: .newlines)
+        var offset: Double = 0
+        for row in rows {
+            let tag = row.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard tag.lowercased().hasPrefix("[offset:"), tag.hasSuffix("]"),
+                  let milliseconds = Double(tag.dropFirst(8).dropLast()), milliseconds.isFinite,
+                  abs(milliseconds) <= 86_400_000 else { continue }
+            offset = milliseconds / 1000
+        }
+        var result: [Line] = []
+        for row in rows {
+            var rest = row.trimmingCharacters(in: .whitespaces)[...]
+            var times: [Double] = []
+            while rest.first == "[", let end = rest.firstIndex(of: "]") {
+                let tag = rest[rest.index(after: rest.startIndex)..<end]
+                let parts = tag.split(separator: ":", omittingEmptySubsequences: false)
+                guard parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]),
+                      minutes.isFinite, seconds.isFinite, minutes >= 0, minutes <= 1440,
+                      seconds >= 0, seconds < 60 else { break }
+                times.append(max(0, minutes * 60 + seconds - offset))
+                rest = rest[rest.index(after: end)...]
+            }
+            let text = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            for time in times { result.append(Line(time: time, text: text)) }
+        }
+        return result.enumerated().sorted {
+            $0.element.time == $1.element.time ? $0.offset < $1.offset : $0.element.time < $1.element.time
+        }.map(\.element)
+    }
+}

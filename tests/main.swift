@@ -109,3 +109,11 @@ precondition(PlaybackOrder.sequential.prefetchIndex(count: 3, index: 0, position
 precondition(PlaybackOrder.sequential.prefetchIndex(count: 3, index: 0, position: .nan, duration: 240) == nil)
 precondition(PlaybackOrder.sequential.prefetchIndex(count: 3, index: 0, position: 0, duration: 0) == nil)
 print("PREFETCH_POLICY_11_OK")
+
+let parsed = TimedLyrics.parse("[ar:歌手]\n[00:12.5]后面\n[00:01.00][00:03.20]前面\n[OFFSET:500]")
+precondition(parsed.map(\.text) == ["前面", "前面", "后面"])
+precondition(zip(parsed.map(\.time), [0.5,2.7,12.0]).allSatisfy { abs($0.0 - $0.1) < 0.000001 })
+precondition(TimedLyrics.parse("] malformed [00:01.00]bad\n[NaN:1]bad\n[00:inf]bad\n[00:60]bad\n[00:01.00]").isEmpty)
+precondition(TimedLyrics.parse("[offset:5000]\n[00:01.00]a").first?.time == 0)
+precondition(TimedLyrics.parse("[00:02]a\n[00:02]b").map(\.text) == ["a", "b"])
+print("TIMED_LYRICS_5_OK")
