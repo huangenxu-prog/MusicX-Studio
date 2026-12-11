@@ -157,6 +157,7 @@ struct ContentView: View {
     @FocusState private var searchFieldFocused: Bool
     @State private var libraryFilter: LibraryFilter = .recent
     @State private var libraryContentType: LibraryContentType = .songs
+    @State private var showYouTubeMusicLibrary = false
     @State private var isLocalMusicAlertPresented = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var restoredPosition: TimeInterval?
@@ -369,6 +370,9 @@ struct ContentView: View {
         lifecycleView
             .sheet(isPresented: $isLightPlaylistImportPresented) {
                 lightPlaylistImportSheet
+            }
+            .fullScreenCover(isPresented: $showYouTubeMusicLibrary) {
+                YouTubeMusicLibrary()
             }
 
 
@@ -847,7 +851,8 @@ struct ContentView: View {
                 onDelete: deleteImportedPlaylist,
                 onImport: { isLightPlaylistImportPresented = true },
                 onBackup: exportMusicBackup,
-                onRestore: { isBackupImportPresented = true })
+                onRestore: { isBackupImportPresented = true },
+                onYouTubeMusic: openYouTubeMusicLibrary)
         }
     }
 
@@ -936,6 +941,19 @@ struct ContentView: View {
     // The timer is owned by the common player state, not the presented
     // player view. It survives closing the player and persists the deadline.
     // The active-scene recheck handles timers deferred by iOS suspension.
+    @MainActor private func openYouTubeMusicLibrary() {
+        // Only hand off audio ownership. No catalogue, queue or URL sharing.
+        cancelUpcomingPrefetch()
+        if isResolvingSong {
+            playbackTask?.cancel()
+            playbackRequestID = UUID()
+            isResolvingSong = false
+            restoredPosition = 0
+        }
+        playerStore.pause()
+        showYouTubeMusicLibrary = true
+    }
+
     @MainActor private func pauseForSleepTimer() {
         if isResolvingSong {
             playbackTask?.cancel()
@@ -1916,6 +1934,7 @@ struct ContentView: View {
 
                 }
 
+                YouTubeMusicLibraryEntry(action: openYouTubeMusicLibrary)
                 HStack(spacing: 8) {
                     ForEach([LibraryContentType.songs, .artists], id: \.self) { type in
                         Button {

@@ -702,6 +702,7 @@ struct MXLightLibrary: View {
     let onImport: () -> Void
     let onBackup: () -> Void
     let onRestore: () -> Void
+    let onYouTubeMusic: () -> Void
     @State private var editingPlaylist: MXLightCollection?
     @State private var renameText = ""
     @State private var showRename = false
@@ -741,6 +742,9 @@ struct MXLightLibrary: View {
                 }
                 .padding(.horizontal, 15)
                 .background(Color(uiColor: .systemGray6), in: RoundedRectangle(cornerRadius: 18))
+
+                YouTubeMusicLibraryEntry(action: onYouTubeMusic)
+                    .padding(.top, 14)
 
                 HStack {
                     MXLightSectionTitle(title: segment == "playlists" ? "我的歌单"

@@ -6,6 +6,7 @@ on:
       - main
       - test
       - feature/playback-lifecycle-20261211
+      - feature/youtube-music-isolated-20261211
       - cleanup/lx-upstream-alignment
       - ios/initial-scaffold
       - home/final-design-asset-pass
