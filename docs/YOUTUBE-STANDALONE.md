@@ -1,3 +1,9 @@
-# YouTube standalone — preview 1
-Branch: youtube. Base: 43cff07356fd71b24f9fbea4726cf54432702e2d.
-Separate bundle ID com.huangenxu.youtube; separate app sandbox. Existing MusicX chrome and track rows reused. Native metadata search uses the existing, undocumented YouTube Music adapter; availability is not guaranteed. Songs open the official service, not a custom audio stream or original MusicX resolver. Recent means links opened, not verified playback. No native audio player, background playback, playlist import, official recommendation feed or album catalog in this preview. Existing Studio components remain in the source tree for shared visual components, but the Studio ContentView is not instantiated. No server deployment, no main merge. The unsigned archive requires separate signing and device acceptance.
+# YouTube MusicX: Musify-based iOS experiment
+
+This supersedes the earlier Swift metadata-only preview on the youtube branch.
+Base: Musify 10.7.2, e9e4b094d9e057bd2bf62114f55d9dc4ec6653f7, GPL-3.0-or-later upstream headers retained.
+Source: https://github.com/gokadzev/Musify
+
+The build checks out upstream, generates its missing iOS scaffold using Flutter, then changes only presentation/default settings and the independent bundle identifier. It checks that upstream audio, catalog and proxy service files and the two upstream YouTube libraries remain unchanged. The Flutter theme is an approximation of the MusicX shell, not a port of SwiftUI Liquid Glass. Existing Musify pages and player remain in use. No provider access-control changes are introduced. Playback availability and platform permissions are not established by a build. This is an experimental unsigned build, not an official YouTube product. A corresponding-source archive and GPL license are included for distribution.
+
+Only youtube branch. No changes to main, test, other MusicX branches or servers.

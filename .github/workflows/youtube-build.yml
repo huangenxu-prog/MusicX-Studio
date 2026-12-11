@@ -1,4 +1,4 @@
-name: YouTube MusicX standalone IPA
+name: YouTube MusicX - upstream Flutter iOS experiment
 on:
   push:
     branches: [youtube]
@@ -14,46 +14,69 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout pinned GPL upstream
+        uses: actions/checkout@v4
+        with:
+          repository: gokadzev/Musify
+          ref: e9e4b094d9e057bd2bf62114f55d9dc4ec6653f7
+          path: upstream-musify
+          persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.6.app
-      - name: Install build tools
-        run: brew install xcodegen librsvg
-      - name: Install existing artwork
-        run: python3 scripts/install_editorial_artwork.py
-      - name: Generate project
-        run: xcodegen generate
-      - name: Archive unsigned
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+      - name: Generate only missing iOS scaffold
         run: |
-          xcodebuild -project MusicX.xcodeproj -scheme MusicX -configuration Release -destination 'generic/platform=iOS' -archivePath build/MusicX.xcarchive CODE_SIGNING_ALLOWED=NO archive
-      - name: Verify separate application identity and launch route
+          flutter --version
+          flutter create --platforms=ios --org com.huangenxu --project-name musify --no-pub "$RUNNER_TEMP/musify_scaffold"
+          test ! -d upstream-musify/ios
+          cp -R "$RUNNER_TEMP/musify_scaffold/ios" upstream-musify/ios
+          python3 scripts/youtube/patch_musify_shell.py upstream-musify
+          git -C upstream-musify diff --check
+          git -C upstream-musify diff --stat
+          git -C upstream-musify diff --exit-code -- lib/services/audio_service.dart lib/services/common_services.dart lib/constants/clients.dart lib/services/proxy_manager.dart packages/youtube_explode_dart packages/youtube_music_explode_dart
+      - name: Resolve dependencies and build unsigned iOS
+        working-directory: upstream-musify
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build ios --release --no-codesign
+      - name: Verify app and package IPA
         run: |
           python3 - <<'PY'
-          import plistlib
           from pathlib import Path
-          app = Path("build/MusicX.xcarchive/Products/Applications/MusicX.app")
-          p = plistlib.loads((app / "Info.plist").read_bytes())
-          assert p["CFBundleIdentifier"] == "com.huangenxu.youtube"
-          assert p["CFBundleDisplayName"] == "YouTube MusicX"
-          assert p["CFBundleShortVersionString"] == "1.0.0"
-          assert "UIBackgroundModes" not in p
-          assert not p.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads")
-          assert "YouTubeStandaloneView()" in Path("MusicX/App/MusicXApp.swift").read_text()
-          assert not (app / "BundledLXSources.json").exists()
-          # The old settings bundle contains Studio service settings and is not part of this product.
+          import plistlib
+          app=Path("upstream-musify/build/ios/iphoneos/Runner.app")
+          assert app.is_dir()
+          p=plistlib.loads((app/"Info.plist").read_bytes())
+          assert p["CFBundleIdentifier"]=="com.huangenxu.youtube",p
+          assert p["CFBundleDisplayName"]=="YouTube MusicX",p
+          assert (app/"Frameworks/App.framework").exists()
           PY
-      - name: Package unsigned IPA
-        run: |
-          mkdir -p build/ipa/Payload
-          cp -R build/MusicX.xcarchive/Products/Applications/MusicX.app build/ipa/Payload/
-          rm -rf build/ipa/Payload/MusicX.app/Settings.bundle
-          cd build/ipa
+          mkdir -p build/youtube/Payload
+          cp -R upstream-musify/build/ios/iphoneos/Runner.app build/youtube/Payload/
+          cp upstream-musify/LICENSE build/youtube/Payload/Runner.app/Musify-LICENSE.txt
+          cd build/youtube
           zip -qry YouTube-MusicX-unsigned.ipa Payload
           shasum -a 256 YouTube-MusicX-unsigned.ipa > YouTube-MusicX-unsigned.ipa.sha256
+      - name: Package corresponding upstream source and iOS changes
+        run: |
+          mkdir -p build/youtube/source
+          git -C upstream-musify archive HEAD | tar -xf - -C build/youtube/source
+          for p in lib/screens/home_page.dart lib/screens/bottom_navigation_page.dart lib/services/settings_manager.dart lib/theme/app_themes.dart lib/main.dart pubspec.lock; do cp "upstream-musify/$p" "build/youtube/source/$p"; done
+          cp -R upstream-musify/ios build/youtube/source/
+          rm -rf build/youtube/source/ios/Pods build/youtube/source/ios/.symlinks build/youtube/source/ios/Flutter/ephemeral
+          cp scripts/youtube/patch_musify_shell.py build/youtube/source/
+          cp .github/workflows/youtube-build.yml build/youtube/source/BUILD-workflow.yml
+          tar -czf build/youtube/YouTube-MusicX-source.tar.gz -C build/youtube/source .
       - uses: actions/upload-artifact@v4
         with:
           name: YouTube-MusicX-unsigned-IPA
           path: |
-            build/ipa/YouTube-MusicX-unsigned.ipa
-            build/ipa/YouTube-MusicX-unsigned.ipa.sha256
+            build/youtube/YouTube-MusicX-unsigned.ipa
+            build/youtube/YouTube-MusicX-unsigned.ipa.sha256
+            build/youtube/YouTube-MusicX-source.tar.gz
           if-no-files-found: error
           retention-days: 14
