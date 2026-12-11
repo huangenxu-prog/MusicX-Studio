@@ -64,3 +64,15 @@ enum ShuffleCycle {
         return available
     }
 }
+
+extension PlaybackOrder {
+    /// Unknown stream lifetimes receive a 15-second lease. Resolve at most one
+    /// predictable successor in the last ten seconds, not at track start.
+    func prefetchIndex(count: Int, index: Int, position: Double, duration: Double) -> Int? {
+        guard position.isFinite, duration.isFinite, position >= 0, duration > 0,
+              duration - position > 0, duration - position <= 10,
+              self != .shuffle, self != .singleLoop,
+              let next = finishIndex(count: count, index: index), next != index else { return nil }
+        return next
+    }
+}

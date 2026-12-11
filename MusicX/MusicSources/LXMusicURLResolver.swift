@@ -8,10 +8,17 @@ actor StudioPlaybackAddresses {
         let url: URL
         let usableUntil: Date
     }
-    private struct Flight {
+    private final class Flight {
         let id: UUID
         let task: Task<ResolvedMusicResource, Error>
+        var invalidated = false
+
+        init(id: UUID, task: Task<ResolvedMusicResource, Error>) {
+            self.id = id
+            self.task = task
+        }
     }
+    private let maximumLeases = 64
     private var leases: [String: Lease] = [:]
     private var flights: [String: Flight] = [:]
     private func key(_ song: MusicSong, _ quality: MusicQuality) -> String {
@@ -19,16 +26,17 @@ actor StudioPlaybackAddresses {
         return [host,song.source.rawValue,song.sourceID,quality.rawValue].joined(separator: "|")
     }
     func address(song: MusicSong, quality: MusicQuality, fresh: Bool, session: URLSession) async throws -> URL {
+        try Task.checkCancellation()
         let key = key(song, quality)
-        leases = leases.filter { $0.value.usableUntil > Date() }
+        let now = Date()
+        leases = leases.filter { $0.value.usableUntil > now }
         if fresh {
-            leases[key] = nil
-            flights[key]?.task.cancel()
-            flights[key] = nil
+            invalidateKey(key)
         } else if let lease = leases[key] { return lease.url }
         if let flight = flights[key] {
             let value = try await flight.task.value
             try Task.checkCancellation()
+            guard !flight.invalidated else { throw CancellationError() }
             return value.url
         }
         let id = UUID()
@@ -42,12 +50,25 @@ actor StudioPlaybackAddresses {
         // Unknown expiry is a short speculative lease, never a claimed CDN TTL.
         let seconds = resource.expiresIn ?? 0
         let lifetime = seconds > 0 ? max(0, seconds - 5) : 15
-        if lifetime > 0 { leases[key] = Lease(url: resource.url, usableUntil: Date().addingTimeInterval(Double(lifetime))) }
+        if lifetime > 0 {
+            leases[key] = Lease(url: resource.url, usableUntil: Date().addingTimeInterval(Double(lifetime)))
+            if leases.count > maximumLeases,
+               let oldest = leases.min(by: { $0.value.usableUntil < $1.value.usableUntil })?.key {
+                leases.removeValue(forKey: oldest)
+            }
+        }
         try Task.checkCancellation()
         return resource.url
     }
+    private func invalidateKey(_ key: String) {
+        leases[key] = nil
+        if let flight = flights.removeValue(forKey: key) {
+            flight.invalidated = true
+            flight.task.cancel()
+        }
+    }
     func invalidate(song: MusicSong, quality: MusicQuality) {
-        leases[key(song,quality)] = nil
+        invalidateKey(key(song, quality))
     }
 }
 

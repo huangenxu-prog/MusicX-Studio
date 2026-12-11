@@ -177,6 +177,7 @@ struct ContentView: View {
     @State private var playbackRequestID = UUID()
     @State private var playbackTask: Task<Void, Never>?
     @State private var playbackPrefetchTask: Task<Void, Never>?
+    @State private var playbackPrefetchKey: String?
     @State private var playbackQueueSongs: [AppSong] = []
     @State private var shuffleHistory: [Int] = []
     @State private var shuffleForwardHistory: [Int] = []
@@ -390,6 +391,7 @@ struct ContentView: View {
             }
             .onChange(of: repeatMode) { _, newValue in
                 playerStore.setRepeatOneEnabled(newValue == 2)
+                updateUpcomingPrefetch()
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active {
@@ -404,14 +406,21 @@ struct ContentView: View {
             }
             .onChange(of: playerStore.currentTime) { _, time in
                 guard time.isFinite else { return }
+                updateUpcomingPrefetch()
                 let second = Int(time)
                 if second / 5 != lastSavedPlaybackSecond / 5 {
                     savePlaybackSession()
                     lastSavedPlaybackSecond = second
                 }
             }
-            .onChange(of: playerStore.isPlaying) { _, _ in savePlaybackSession() }
-            .onChange(of: playbackQueueSongs.map(\.id)) { _, _ in savePlaybackSession() }
+            .onChange(of: playerStore.isPlaying) { _, _ in
+                updateUpcomingPrefetch()
+                savePlaybackSession()
+            }
+            .onChange(of: playbackQueueSongs.map(\.id)) { _, _ in
+                updateUpcomingPrefetch()
+                savePlaybackSession()
+            }
     }
 
     private var backupPresentedView: some View {
@@ -930,7 +939,7 @@ struct ContentView: View {
     @MainActor private func pauseForSleepTimer() {
         if isResolvingSong {
             playbackTask?.cancel()
-            playbackPrefetchTask?.cancel()
+            cancelUpcomingPrefetch()
             playbackRequestID = UUID()
             isResolvingSong = false
             restoredPosition = 0
@@ -2862,22 +2871,36 @@ struct ContentView: View {
         select(next)
     }
 
-    /// Resolve the next two queue entries in the background so their URLs are
-    /// already cached when the user skips. Prefetch never blocks the active track.
-    private func prefetchUpcomingTracks(after song: AppSong) {
+    private func cancelUpcomingPrefetch() {
         playbackPrefetchTask?.cancel()
-        guard !isShuffleEnabled else { return }
+        playbackPrefetchTask = nil
+        playbackPrefetchKey = nil
+    }
+
+    /// Resolve only a predictable successor near natural completion. An
+    /// unknown URL lifetime is a short lease, not a whole-song cache.
+    private func updateUpcomingPrefetch() {
+        guard playerStore.isPlaying, !playerStore.isBuffering, !isResolvingSong,
+              !isSeekingProgress, let song = currentSong else {
+            if playbackPrefetchKey != nil { cancelUpcomingPrefetch() }
+            return
+        }
         let queue = playbackQueue
-        guard let index = queue.firstIndex(where: { $0.id == song.id }) else { return }
-        let upcoming = Array(queue.dropFirst(index + 1).prefix(2)).compactMap(\.onlineSong)
-        guard !upcoming.isEmpty else { return }
+        guard let index = queue.firstIndex(where: { $0.id == song.id }),
+              let next = playbackOrder.prefetchIndex(count: queue.count, index: index,
+                    position: playerStore.currentTime, duration: playerStore.duration),
+              let nextSong = queue[next].onlineSong else {
+            if playbackPrefetchKey != nil { cancelUpcomingPrefetch() }
+            return
+        }
         let quality = selectedMusicQuality
-        playbackPrefetchTask = Task {
-            let resolver = LXMusicURLResolver()
-            for nextSong in upcoming {
-                guard !Task.isCancelled else { return }
-                _ = try? await resolver.resolve(song: nextSong, quality: quality)
-            }
+        let key = "\(playbackRequestID.uuidString)|\(nextSong.source.rawValue)|\(nextSong.sourceID)|\(quality.rawValue)"
+        guard playbackPrefetchKey != key else { return }
+        cancelUpcomingPrefetch()
+        playbackPrefetchKey = key
+        playbackPrefetchTask = Task(priority: .utility) {
+            guard !Task.isCancelled else { return }
+            _ = try? await LXMusicURLResolver().resolve(song: nextSong, quality: quality)
         }
     }
 
@@ -2899,6 +2922,7 @@ struct ContentView: View {
             return
         }
         playbackRetryCounts[song.id] = retryCount + 1
+        cancelUpcomingPrefetch()
         playbackTask?.cancel()
         playbackRequestID = UUID()
         let requestID = playbackRequestID
@@ -2921,6 +2945,8 @@ struct ContentView: View {
                 do {
                     // On a rejected stream, lower the ceiling instead of retrying FLAC endlessly.
                     let retryCeiling: MusicQuality = retryCount == 0 ? .high : .standard
+                    await StudioPlaybackAddresses.shared.invalidate(song: onlineSong, quality: selectedMusicQuality)
+                    try Task.checkCancellation()
                     url = try await resolver.resolveFresh(song: onlineSong, quality: retryCeiling)
                 } catch {
                     try Task.checkCancellation()
@@ -2940,7 +2966,6 @@ struct ContentView: View {
                                  artworkSong: onlineSong, diagnosticID: retryDiagnosticID,
                                  requestedAt: retryStartedAt, diagnosticSource: onlineSong.source.rawValue,
                                  startAt: resumeAt)
-                prefetchUpcomingTracks(after: song)
             } catch is CancellationError {
                 return
             } catch {
@@ -3191,7 +3216,7 @@ struct ContentView: View {
             else { playerStore.resume() }
         } else if let onlineSong = song.onlineSong {
             // Cancel both stale URL lookups and background prefetch for the previous queue position.
-            playbackPrefetchTask?.cancel()
+            cancelUpcomingPrefetch()
             playbackTask?.cancel()
             playbackRequestID = UUID()
             let requestID = playbackRequestID
@@ -3242,7 +3267,6 @@ struct ContentView: View {
                                      artworkSong: onlineSong, diagnosticID: playbackDiagnosticID,
                                      requestedAt: playbackStartedAt, diagnosticSource: onlineSong.source.rawValue,
                                      startAt: resumePosition)
-                    prefetchUpcomingTracks(after: song)
                 } catch is CancellationError {
                     return
                 } catch {
