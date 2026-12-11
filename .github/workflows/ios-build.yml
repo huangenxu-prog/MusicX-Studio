@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - test
+      - feature/playback-lifecycle-20261211
       - cleanup/lx-upstream-alignment
       - ios/initial-scaffold
       - home/final-design-asset-pass
@@ -45,6 +46,11 @@ jobs:
             MusicX/MusicSources/MusicSourceModels.swift \
             tests/main.swift -o /tmp/test-library-queue
           /tmp/test-library-queue
+
+      - name: Test persistent snapshot cache eviction
+        run: |
+          swiftc -parse-as-library MusicX/StudioCore/StudioPersistentStore.swift scripts/studio-tests/CacheRegression.swift -o "$RUNNER_TEMP/cache-regression"
+          "$RUNNER_TEMP/cache-regression"
 
       - name: Install XcodeGen and lossless SVG renderer
         run: brew install xcodegen librsvg
