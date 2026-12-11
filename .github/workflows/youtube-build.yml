@@ -1,0 +1,59 @@
+name: YouTube MusicX standalone IPA
+on:
+  push:
+    branches: [youtube]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: youtube-standalone-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/youtube'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - name: Install build tools
+        run: brew install xcodegen librsvg
+      - name: Install existing artwork
+        run: python3 scripts/install_editorial_artwork.py
+      - name: Generate project
+        run: xcodegen generate
+      - name: Archive unsigned
+        run: |
+          xcodebuild -project MusicX.xcodeproj -scheme MusicX -configuration Release -destination 'generic/platform=iOS' -archivePath build/MusicX.xcarchive CODE_SIGNING_ALLOWED=NO archive
+      - name: Verify separate application identity and launch route
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          app = Path("build/MusicX.xcarchive/Products/Applications/MusicX.app")
+          p = plistlib.loads((app / "Info.plist").read_bytes())
+          assert p["CFBundleIdentifier"] == "com.huangenxu.youtube"
+          assert p["CFBundleDisplayName"] == "YouTube MusicX"
+          assert p["CFBundleShortVersionString"] == "1.0.0"
+          assert "UIBackgroundModes" not in p
+          assert not p.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads")
+          assert "YouTubeStandaloneView()" in Path("MusicX/App/MusicXApp.swift").read_text()
+          assert not (app / "BundledLXSources.json").exists()
+          # The old settings bundle contains Studio service settings and is not part of this product.
+          PY
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/MusicX.xcarchive/Products/Applications/MusicX.app build/ipa/Payload/
+          rm -rf build/ipa/Payload/MusicX.app/Settings.bundle
+          cd build/ipa
+          zip -qry YouTube-MusicX-unsigned.ipa Payload
+          shasum -a 256 YouTube-MusicX-unsigned.ipa > YouTube-MusicX-unsigned.ipa.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YouTube-MusicX-unsigned-IPA
+          path: |
+            build/ipa/YouTube-MusicX-unsigned.ipa
+            build/ipa/YouTube-MusicX-unsigned.ipa.sha256
+          if-no-files-found: error
+          retention-days: 14
