@@ -117,3 +117,12 @@ precondition(TimedLyrics.parse("] malformed [00:01.00]bad\n[NaN:1]bad\n[00:inf]b
 precondition(TimedLyrics.parse("[offset:5000]\n[00:01.00]a").first?.time == 0)
 precondition(TimedLyrics.parse("[00:02]a\n[00:02]b").map(\.text) == ["a", "b"])
 print("TIMED_LYRICS_5_OK")
+
+let repeatedChorus = TimedLyrics.parse("[00:36.20][01:45.10]同一句副歌")
+precondition(repeatedChorus.map { TimedLyrics.seekTarget($0.time, duration: 180) } == [36.2, 105.1])
+precondition(TimedLyrics.seekTarget(0, duration: 180) == 0)
+precondition(TimedLyrics.seekTarget(180, duration: 180) == nil)
+precondition(TimedLyrics.seekTarget(-1, duration: 180) == nil)
+precondition(TimedLyrics.seekTarget(1, duration: 0) == nil)
+precondition(TimedLyrics.seekTarget(.nan, duration: 180) == nil)
+precondition(TimedLyrics.seekTarget(1, duration: .infinity) == nil)

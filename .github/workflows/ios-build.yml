@@ -112,7 +112,7 @@ jobs:
           info=plistlib.loads(p.read_bytes())
           assert info["CFBundleIdentifier"]=="com.huangenxu.musicxstudio"
           assert info["CFBundleShortVersionString"]=="2.0.3"
-          assert info["CFBundleVersion"]=="4"
+          assert info["CFBundleVersion"]=="5"
           source=Path("MusicX/ResourceEngine/Scheduling/MusicResourceEngine.swift").read_text()
           route=source.split("func resolveResource(",1)[1].split("private static func isValidStreamURL",1)[0]
           assert "StudioNativeAudioProvider" in route and "server_selected" in route

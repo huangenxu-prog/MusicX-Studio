@@ -883,7 +883,8 @@ struct ContentView: View {
     private var lightNowPlaying: some View {
         MXReferencePlayer(
             song: currentSong.map(lightSong), queue: playbackQueue.map(lightSong),
-            lyrics: lyricLines.map(\.text), activeLyricIndex: activeLyricIndex,
+            lyrics: lyricLines.map { TimedLyrics.Line(time: $0.time, text: $0.text) }, activeLyricIndex: activeLyricIndex,
+            lyricsCanSeek: canSeekLyrics,
             lyricsUnavailable: lyricsUnavailable,
             isPlaying: playerStore.isPlaying,
             isLoading: isResolvingSong || playerStore.isBuffering,
@@ -911,6 +912,7 @@ struct ContentView: View {
             onNext: { stepSong(by: 1) },
             onPrevious: { stepSong(by: -1) },
             onSeek: { playerStore.seek(to: $0) },
+            onLyricSeek: seekToLyric,
             onRepeat: {
                 switch playbackOrder {
                 case .listLoop: setPlaybackOrder(.singleLoop)
@@ -2416,6 +2418,7 @@ struct ContentView: View {
     }
     @State private var resolvedArtworkURL: URL?
     @State private var lyricLines: [PlayerLyricLine] = []
+    @State private var lyricsSongID: String?
     @State private var lyricsUnavailable = false
 
     private var nowPlayingPage: some View {
@@ -2640,8 +2643,22 @@ struct ContentView: View {
         return lyricLines.lastIndex(where: { $0.time <= playerStore.currentTime }) ?? 0
     }
 
+    private var canSeekLyrics: Bool {
+        guard let songID = currentSong?.onlineSong?.id else { return false }
+        return lyricsSongID == songID && !isResolvingSong && restoredPosition == nil
+            && playerStore.errorMessage == nil && playerStore.duration.isFinite && playerStore.duration > 0
+    }
+
+    @MainActor
+    private func seekToLyric(_ timestamp: TimeInterval) {
+        guard canSeekLyrics, let position = TimedLyrics.seekTarget(timestamp, duration: playerStore.duration) else { return }
+        // The existing seek path preserves play/pause and ignores completions from stale items.
+        playerStore.seek(to: position)
+    }
+
     @MainActor
     private func loadPlayerMetadata() async {
+        lyricsSongID = nil
         guard let song = currentSong?.onlineSong else {
             resolvedArtworkURL = nil
             lyricLines = []
@@ -2660,6 +2677,7 @@ struct ContentView: View {
         guard !Task.isCancelled, currentSong?.onlineSong?.id == song.id else { return }
         if let lyricsResult {
             lyricLines = parseLyrics(lyricsResult.original)
+            lyricsSongID = song.id
         }
         lyricsUnavailable = lyricLines.isEmpty
         let artworkResult = await artwork
@@ -2750,12 +2768,18 @@ struct ContentView: View {
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 24) {
                             ForEach(Array(lyricLines.enumerated()), id: \.element.id) { index, line in
-                                Text(line.text)
-                                    .font(.system(size: index == activeLyricIndex ? 22 : 16, weight: index == activeLyricIndex ? .bold : .medium))
-                                    .foregroundStyle(index == activeLyricIndex ? .white : MusicXTheme.muted)
-                                    .multilineTextAlignment(.center)
-                                    .frame(maxWidth: .infinity)
-                                    .id(line.id)
+                                Button { seekToLyric(line.time) } label: {
+                                    Text(line.text)
+                                        .font(.system(size: index == activeLyricIndex ? 22 : 16, weight: index == activeLyricIndex ? .bold : .medium))
+                                        .foregroundStyle(index == activeLyricIndex ? .white : MusicXTheme.muted)
+                                        .multilineTextAlignment(.center)
+                                        .frame(maxWidth: .infinity)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!canSeekLyrics || TimedLyrics.seekTarget(line.time, duration: playerStore.duration) == nil)
+                                .accessibilityHint("跳到这句歌词")
+                                .id(line.id)
                             }
                         }
                         .padding(.horizontal, 26)

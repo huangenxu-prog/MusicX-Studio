@@ -223,6 +223,11 @@ enum TimedLyrics {
         let text: String
     }
 
+    static func seekTarget(_ timestamp: TimeInterval, duration: TimeInterval) -> TimeInterval? {
+        guard timestamp.isFinite, duration.isFinite, timestamp >= 0, timestamp < duration else { return nil }
+        return timestamp
+    }
+
     static func parse(_ raw: String) -> [Line] {
         let rows = raw.components(separatedBy: .newlines)
         var offset: Double = 0

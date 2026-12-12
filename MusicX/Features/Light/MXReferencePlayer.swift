@@ -8,8 +8,9 @@ import UIKit
 struct MXReferencePlayer: View {
     let song: MXLightTrack?
     let queue: [MXLightTrack]
-    let lyrics: [String]
+    let lyrics: [TimedLyrics.Line]
     let activeLyricIndex: Int
+    let lyricsCanSeek: Bool
     let lyricsUnavailable: Bool
     let isPlaying: Bool
     let isLoading: Bool
@@ -24,6 +25,7 @@ struct MXReferencePlayer: View {
     let onNext: () -> Void
     let onPrevious: () -> Void
     let onSeek: (Double) -> Void
+    let onLyricSeek: (Double) -> Void
     let onRepeat: () -> Void
     let onShuffle: () -> Void
     let onFavorite: () -> Void
@@ -298,11 +300,18 @@ struct MXReferencePlayer: View {
                             .font(.system(size: 17)).foregroundStyle(muted)
                     } else {
                         ForEach(Array(lyrics.enumerated()), id: \.offset) { index, line in
-                            Text(line)
-                                .font(.system(size: 30, weight: .bold))
-                                .foregroundStyle(.white.opacity(index == activeLyricIndex ? 1 : 0.36))
-                                .blur(radius: index == activeLyricIndex ? 0 : 0.65)
-                                .frame(maxWidth: .infinity, alignment: .leading).id(index)
+                            Button { onLyricSeek(line.time) } label: {
+                                Text(line.text)
+                                    .font(.system(size: 30, weight: .bold))
+                                    .foregroundStyle(.white.opacity(index == activeLyricIndex ? 1 : 0.36))
+                                    .blur(radius: index == activeLyricIndex ? 0 : 0.65)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!lyricsCanSeek || TimedLyrics.seekTarget(line.time, duration: duration) == nil)
+                            .accessibilityHint("跳到这句歌词")
+                            .id(index)
                         }
                     }
                 }.padding(.vertical, 30)

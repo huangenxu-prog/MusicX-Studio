@@ -34,7 +34,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.huangenxu.musicxstudio
         MARKETING_VERSION: "2.0.3"
-        CURRENT_PROJECT_VERSION: "4"
+        CURRENT_PROJECT_VERSION: "5"
         INFOPLIST_KEY_CFBundleShortVersionString: "2.0.3"
         INFOPLIST_KEY_CFBundleVersion: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
